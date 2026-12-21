@@ -1,0 +1,70 @@
+<resources>
+    <string name="app_name">Revelación</string>
+    <string name="hero_title">De la inspiración a la revelación</string>
+    <string name="hero_verse_ref">Hebreos 4:12</string>
+    <string name="hero_image_cd">Ilustración de la Palabra de Dios como espada luminosa sobre Biblia abierta en altar de piedra</string>
+
+    <!-- Navigation -->
+    <string name="nav_biblia">Biblia</string>
+    <string name="nav_strong">Strong</string>
+    <string name="nav_logos">Logos</string>
+    <string name="nav_notas">Notas</string>
+
+    <!-- Auth -->
+    <string name="auth_subtitle">Estudio profundo de las Escrituras, raíces hebreas y griegas, Logos y notas personales sincronizadas.</string>
+    <string name="auth_sign_in_google">Continuar con Google</string>
+    <string name="auth_signing_in">Conectando…</string>
+    <string name="auth_sign_out">Cerrar sesión</string>
+
+    <!-- Biblia -->
+    <string name="biblia_versions_label">Versión</string>
+    <string name="biblia_add_version">Agregar versión</string>
+    <string name="biblia_search_hint">Buscar palabra o referencia…</string>
+    <string name="biblia_book_label">Libro</string>
+    <string name="biblia_chapter_label">Capítulo</string>
+    <string name="biblia_add_version_title">Agregar versión de la Biblia</string>
+    <string name="biblia_version_code_label">Sigla (ej. RVR1960, NVI, PDT)</string>
+    <string name="biblia_version_name_label">Nombre completo</string>
+    <string name="biblia_version_desc_label">Descripción (opcional)</string>
+    <string name="biblia_action_study_strong">Strong</string>
+    <string name="biblia_action_note">Anotar</string>
+    <string name="biblia_action_copy">Copiar</string>
+    <string name="biblia_copied_msg">Versículo copiado al portapapeles</string>
+
+    <!-- Strong -->
+    <string name="strong_search_hint">Buscar código (H1697, G3056) o palabra…</string>
+    <string name="strong_filter_all">Todos</string>
+    <string name="strong_filter_hebrew">Hebreo (H)</string>
+    <string name="strong_filter_greek">Griego (G)</string>
+    <string name="strong_save_note">Guardar en Notas</string>
+    <string name="strong_empty">No se encontraron raíces Strong con ese criterio.</string>
+
+    <!-- Logos -->
+    <string name="logos_url">https://logosklogos.com</string>
+    <string name="logos_back_cd">Atrás en navegador</string>
+    <string name="logos_forward_cd">Adelante en navegador</string>
+    <string name="logos_reload_cd">Recargar página</string>
+    <string name="logos_home_cd">Ir a logosklogos.com</string>
+    <string name="logos_open_external_cd">Abrir en navegador externo</string>
+    <string name="logos_error_title">No se pudo cargar logosklogos.com</string>
+    <string name="logos_retry">Reintentar</string>
+
+    <!-- Notas -->
+    <string name="notas_btn_new">Nuevo</string>
+    <string name="notas_btn_save">Guardar</string>
+    <string name="notas_btn_edit">Editar</string>
+    <string name="notas_btn_export">Exportar</string>
+    <string name="notas_btn_delete">Eliminar</string>
+    <string name="notas_title_hint">Título de la nota</string>
+    <string name="notas_ref_hint">Referencia bíblica (ej. Hebreos 4:12)</string>
+    <string name="notas_content_hint">Escribe tus reflexiones, bosquejos o estudio de raíces…</string>
+    <string name="notas_empty_title">Aún no tienes notas guardadas</string>
+    <string name="notas_empty_subtitle">Pulsa «Nuevo» para redactar tu primer estudio bíblico o selecciona un versículo desde Biblia.</string>
+    <string name="notas_export_dialog_title">Exportar notas</string>
+    <string name="notas_export_file_single">Guardar nota actual (.txt)</string>
+    <string name="notas_export_file_all">Guardar todas las notas (.txt)</string>
+    <string name="notas_export_share_single">Compartir nota actual</string>
+    <string name="notas_export_share_all">Compartir todas las notas</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="common_confirm">Confirmar</string>
+</resources>

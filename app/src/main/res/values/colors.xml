@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#FF0A1016</color>
+    <color name="slate_surface">#FF111A22</color>
+    <color name="revelation_gold">#FFE8C168</color>
+    <color name="parchment_ivory">#FFF4EFE4</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

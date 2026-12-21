@@ -1,0 +1,103 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidNote(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             (!('verseRef' in data) || (data.verseRef is string && data.verseRef.size() <= 100)) &&
+             (!('bibleVersion' in data) || (data.bibleVersion is string && data.bibleVersion.size() <= 30)) &&
+             data.content is string &&
+             data.content.size() >= 1 &&
+             data.content.size() <= 20000 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidBibleVersion(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.code is string &&
+             data.code.size() >= 2 &&
+             data.code.size() <= 20 &&
+             data.name is string &&
+             data.name.size() >= 2 &&
+             data.name.size() <= 120 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/notes/{noteId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(noteId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(noteId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'title', 'content', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'verseRef', 'bibleVersion', 'content', 'createdAt', 'updatedAt']) &&
+                       isValidNote(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(noteId) &&
+                       isValidNote(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'verseRef', 'bibleVersion', 'content', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(noteId);
+    }
+
+    match /users/{userId}/bibleVersions/{versionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(versionId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(versionId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'code', 'name', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'code', 'name', 'description', 'createdAt', 'updatedAt']) &&
+                       isValidBibleVersion(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(versionId) &&
+                       isValidBibleVersion(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'description', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(versionId);
+    }
+  }
+}

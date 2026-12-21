@@ -1,0 +1,6 @@
+{
+  "name": "Revelación",
+  "description": "Aplicación de estudio bíblico con Biblia (RVR1960, NVI y más), diccionario Strong hebreo/griego, navegador Logos y notas de estudio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

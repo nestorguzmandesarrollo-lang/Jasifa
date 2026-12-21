@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "StudyNote": {
+      "title": "StudyNote",
+      "description": "Nota de estudio bíblico creada por el usuario autenticado.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID del propietario autenticado."
+        },
+        "title": {
+          "type": "string",
+          "description": "Título de la nota de estudio (1-160 caracteres)."
+        },
+        "verseRef": {
+          "type": "string",
+          "description": "Referencia bíblica asociada (opcional, ej. Hebreos 4:12)."
+        },
+        "bibleVersion": {
+          "type": "string",
+          "description": "Abreviatura de versión bíblica (opcional, ej. RVR1960)."
+        },
+        "content": {
+          "type": "string",
+          "description": "Cuerpo de la nota de estudio (1-20000 caracteres)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación establecida con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de actualización establecida con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "title", "content", "createdAt", "updatedAt"]
+    },
+    "CustomBibleVersion": {
+      "title": "CustomBibleVersion",
+      "description": "Versión personalizada de la Biblia agregada por el usuario.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID del propietario autenticado."
+        },
+        "code": {
+          "type": "string",
+          "description": "Código corto de la versión (ej. RVR1960, NVI, PDT)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre completo de la versión bíblica."
+        },
+        "description": {
+          "type": "string",
+          "description": "Descripción o notas editoriales opcionales."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación establecida con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de actualización establecida con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "code", "name", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/notes/{noteId}": {
+      "schema": "StudyNote",
+      "description": "Notas de estudio bíblico privadas del usuario."
+    },
+    "/users/{userId}/bibleVersions/{versionId}": {
+      "schema": "CustomBibleVersion",
+      "description": "Versiones personalizadas de la Biblia agregadas por el usuario."
+    }
+  }
+}
