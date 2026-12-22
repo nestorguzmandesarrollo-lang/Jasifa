@@ -14,6 +14,8 @@
     <string name="nav_hermeneutica">Hermenéutica</string>
     <string name="nav_tipos_antitipos">Tipos y Antitipos de la Biblia</string>
     <string name="nav_tipos_antitipos_short">Tipos y Antitipos</string>
+    <string name="nav_numerologia_biblica">Numerología Bíblica</string>
+    <string name="nav_numerologia_biblica_short">Numerología</string>
     <string name="nav_hexegesis">Hexegesis</string>
     <string name="nav_diccionario">Diccionario Biblico</string>
     <string name="nav_comparar_versiculo">Comparar Versiculo</string>
@@ -23,6 +25,7 @@
     <string name="comparar_copied_msg">Comparativa copiada al portapapeles</string>
     <string name="referencias_copied_msg">Referencias copiadas al portapapeles</string>
     <string name="tipos_copied_msg">Correspondencia copiada al portapapeles</string>
+    <string name="numerologia_copied_msg">Ficha copiada al portapapeles</string>
 
     <!-- Auth -->
     <string name="auth_subtitle">Estudio profundo de las Escrituras, raíces hebreas y griegas, Logos y notas personales sincronizadas.</string>

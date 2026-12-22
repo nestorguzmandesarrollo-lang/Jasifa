@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -94,6 +95,7 @@ import com.example.ui.screens.HermeneuticaScreen
 import com.example.ui.screens.HexegesisScreen
 import com.example.ui.screens.LogosScreen
 import com.example.ui.screens.NotasScreen
+import com.example.ui.screens.NumerologiaBiblicaScreen
 import com.example.ui.screens.ReferenciasArmoniasScreen
 import com.example.ui.screens.StrongScreen
 import com.example.ui.screens.TeologiaScreen
@@ -133,6 +135,7 @@ private val destinations = listOf(
     NavDestination(AppTab.TEOLOGIA, R.string.nav_teologia_short, R.string.nav_teologia, Icons.Rounded.AccountBalance, "nav_teologia"),
     NavDestination(AppTab.HERMENEUTICA, R.string.nav_hermeneutica, R.string.nav_hermeneutica, Icons.AutoMirrored.Rounded.ManageSearch, "nav_hermeneutica"),
     NavDestination(AppTab.TIPOS_ANTITIPOS, R.string.nav_tipos_antitipos_short, R.string.nav_tipos_antitipos, Icons.Rounded.Layers, "nav_tipos_antitipos"),
+    NavDestination(AppTab.NUMEROLOGIA_BIBLICA, R.string.nav_numerologia_biblica_short, R.string.nav_numerologia_biblica, Icons.Rounded.Pin, "nav_numerologia_biblica"),
     NavDestination(AppTab.HEXEGESIS, R.string.nav_hexegesis, R.string.nav_hexegesis, Icons.Rounded.FindInPage, "nav_hexegesis"),
     NavDestination(AppTab.DICCIONARIO, R.string.nav_diccionario, R.string.nav_diccionario, Icons.Rounded.AutoStories, "nav_diccionario"),
     NavDestination(AppTab.COMPARAR_VERSICULO, R.string.nav_comparar_versiculo, R.string.nav_comparar_versiculo, Icons.AutoMirrored.Rounded.CompareArrows, "nav_comparar_versiculo"),
@@ -240,6 +243,9 @@ fun RevelacionAppShell() {
     val selectedTypologyCategory by viewModel.selectedTypologyCategory.collectAsStateWithLifecycle()
     val typologyEntries by viewModel.filteredTypologyEntries.collectAsStateWithLifecycle()
 
+    val numerologyQuery by viewModel.numerologyQuery.collectAsStateWithLifecycle()
+    val numerologyEntries by viewModel.filteredNumerologyEntries.collectAsStateWithLifecycle()
+
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
     val selectedNoteId by viewModel.selectedNoteId.collectAsStateWithLifecycle()
@@ -302,7 +308,8 @@ fun RevelacionAppShell() {
                         }
                     },
                     actions = {
-                        val isTiposActive = activeTab == AppTab.TIPOS_ANTITIPOS
+                        val isTiposActive = activeTab == AppTab.TIPOS_ANTITIPOS ||
+                            activeTab == AppTab.NUMEROLOGIA_BIBLICA
                         Surface(
                             color = if (isTiposActive) RevelationGold else ObsidianNight,
                             shape = RoundedCornerShape(12.dp),
@@ -484,6 +491,20 @@ fun RevelacionAppShell() {
                             onSendReferenceToCompare = viewModel::openCompareReferenceFromTypology,
                             onOpenStrongCode = viewModel::openStrongWithCode,
                             onSendToNotes = viewModel::startNoteFromTypology,
+                            onOpenNumerologia = { viewModel.selectTab(AppTab.NUMEROLOGIA_BIBLICA) },
+                            onShowMessage = viewModel::showStatusMessage,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.NUMEROLOGIA_BIBLICA -> NumerologiaBiblicaScreen(
+                            query = numerologyQuery,
+                            entries = numerologyEntries,
+                            biblePreviewState = activeBiblePreviewState,
+                            onQueryChange = viewModel::updateNumerologyQuery,
+                            onClearQuery = viewModel::clearNumerologyQuery,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromNumerology,
+                            onSendToNotes = viewModel::startNoteFromNumerology,
+                            onOpenTiposAntitipos = { viewModel.selectTab(AppTab.TIPOS_ANTITIPOS) },
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )

@@ -14,6 +14,8 @@ import com.example.data.BibleDictionaryEntry
 import com.example.data.BibleDictionaryRepository
 import com.example.data.BibleJsonPreview
 import com.example.data.BibleJsonRepository
+import com.example.data.BibleNumerologyCatalog
+import com.example.data.BibleNumerologyEntry
 import com.example.data.BibleTypologyCatalog
 import com.example.data.BibleTypologyEntry
 import com.example.data.BibleVerse
@@ -743,6 +745,25 @@ class RevelacionViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = BibleTypologyCatalog.entries
+        )
+
+    // --- NUMEROLOGÍA BÍBLICA STATE ---
+    private val _numerologyQuery = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_NUMEROLOGY_QUERY) ?: ""
+    )
+    val numerologyQuery: StateFlow<String> = _numerologyQuery.asStateFlow()
+
+    val filteredNumerologyEntries: StateFlow<List<BibleNumerologyEntry>> = _numerologyQuery
+        .flatMapLatest { query ->
+            flow {
+                emit(BibleNumerologyCatalog.filter(query))
+            }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = BibleNumerologyCatalog.entries
         )
 
     val activeBiblePreviewState: StateFlow<ActiveBiblePreviewState> = combine(
@@ -1576,6 +1597,60 @@ class RevelacionViewModel(
         selectTab(AppTab.NOTAS)
     }
 
+    fun updateNumerologyQuery(query: String) {
+        val sanitized = query.filter { it.isDigit() }.take(6)
+        _numerologyQuery.value = sanitized
+        savedStateHandle[STATE_NUMEROLOGY_QUERY] = sanitized
+    }
+
+    fun clearNumerologyQuery() {
+        _numerologyQuery.value = ""
+        savedStateHandle[STATE_NUMEROLOGY_QUERY] = ""
+    }
+
+    fun openBibleReferenceFromNumerology(reference: String) {
+        openBibleReferenceFromHarmony(reference)
+    }
+
+    fun startNoteFromNumerology(entry: BibleNumerologyEntry) {
+        _selectedNoteId.value = null
+        val previewState = activeBiblePreviewState.value
+        val content = buildString {
+            appendLine("Numerología Bíblica · Número ${entry.numberText}: ${entry.title}")
+            appendLine()
+            appendLine("Significado simbólico tradicional:")
+            appendLine(entry.symbolicMeaning)
+            appendLine()
+            appendLine("Uso en el Antiguo Testamento:")
+            appendLine(entry.oldTestamentUsage)
+            appendLine()
+            appendLine("Uso en el Nuevo Testamento:")
+            appendLine(entry.newTestamentUsage)
+            appendLine()
+            appendLine("Citas bíblicas clave:")
+            entry.keyRefs.forEach { ref ->
+                val preview = previewState.lookupVersePreview(ref)
+                if (preview != null) {
+                    appendLine("- $ref (${preview.first}): «${preview.second}»")
+                } else {
+                    appendLine("- $ref")
+                }
+            }
+            appendLine()
+            appendLine(BibleNumerologyCatalog.disclaimerText)
+            appendLine()
+            appendLine("Reflexiones personales:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Numerología Bíblica: ${entry.numberText} (${entry.title})",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        selectTab(AppTab.NOTAS)
+    }
+
     fun updateCrossRefQuery(query: String) {
         _crossRefQuery.value = query
         savedStateHandle[STATE_CROSSREF_QUERY] = query
@@ -1804,5 +1879,6 @@ class RevelacionViewModel(
         const val STATE_CROSSREF_CAT = "crossref_cat"
         const val STATE_TYPOLOGY_QUERY = "typology_query"
         const val STATE_TYPOLOGY_CAT = "typology_cat"
+        const val STATE_NUMEROLOGY_QUERY = "numerology_query"
     }
 }

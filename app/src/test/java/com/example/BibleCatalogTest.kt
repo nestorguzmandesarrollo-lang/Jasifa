@@ -631,4 +631,72 @@ class BibleCatalogTest {
         assertEquals("Romanos", vm2.selectedBook.value)
         assertEquals(8, vm2.selectedChapter.value)
     }
+
+    @Test
+    fun `numerology catalog contains all 20 biblical numbers, valid RVR1909 citations, and exact-first numeric filtering`() = runBlocking {
+        val catalog = com.example.data.BibleNumerologyCatalog
+        val expectedNumbers = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 24, 30, 40, 50, 70, 144, 666, 1000)
+        assertEquals(expectedNumbers, catalog.entries.map { it.number })
+        assertEquals(listOf(1, 3, 4, 6, 7, 8, 10, 12, 40, 70), catalog.quickAccessNumbers)
+        assertTrue(catalog.disclaimerText.contains("no promueve adivinación", ignoreCase = true))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val rvr1909 = BibleJsonRepository(context).loadFallbackRvr1909()
+        catalog.entries.forEach { entry ->
+            assertTrue(entry.symbolicMeaning.isNotBlank())
+            assertTrue(entry.oldTestamentUsage.isNotBlank())
+            assertTrue(entry.newTestamentUsage.isNotBlank())
+            assertTrue(entry.keyRefs.isNotEmpty())
+            entry.keyRefs.forEach { ref ->
+                val parsed = BibleCatalog.parsePassageStart(ref)
+                assertNotNull("Failed to parse numerology citation '$ref'", parsed)
+                val vNum = parsed?.verse ?: 1
+                val verseText = rvr1909[parsed!!.book]?.get(parsed.chapter)?.get(vNum)
+                assertTrue("Citation '$ref' missing in bundled RVR1909", !verseText.isNullOrBlank())
+            }
+        }
+
+        // Coincidencia exacta primero (7 -> [7, 70])
+        assertEquals(listOf(7, 70), catalog.filter("7").map { it.number })
+        assertEquals(listOf(12), catalog.filter("12").map { it.number })
+        assertEquals(listOf(40), catalog.filter("40").map { it.number })
+        // Número sin registro produce lista vacía
+        assertTrue(catalog.filter("77").isEmpty())
+        assertTrue(catalog.filter("999").isEmpty())
+        assertEquals(20, catalog.filter("").size)
+    }
+
+    @Test
+    fun `RevelacionViewModel saves numerology search and opens numerology citation in Biblia`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        vm1.selectTab(com.example.data.AppTab.NUMEROLOGIA_BIBLICA)
+        vm1.updateNumerologyQuery("12abc")
+        assertEquals("12", vm1.numerologyQuery.value)
+
+        val vm2 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.NUMEROLOGIA_BIBLICA, vm2.activeTab.value)
+        assertEquals("12", vm2.numerologyQuery.value)
+
+        vm2.openBibleReferenceFromNumerology("Apocalipsis 21:12-14")
+        assertEquals(com.example.data.AppTab.BIBLIA, vm2.activeTab.value)
+        assertEquals("Apocalipsis", vm2.selectedBook.value)
+        assertEquals(21, vm2.selectedChapter.value)
+        assertEquals(12, vm2.selectedVerseNumber.value)
+    }
 }
