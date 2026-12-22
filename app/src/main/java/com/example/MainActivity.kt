@@ -22,18 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -50,23 +45,21 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -74,23 +67,17 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AppTab
 import com.example.data.RevelacionRepository
-import com.example.ui.AuthScreen
 import com.example.ui.RevelacionViewModel
-import com.example.ui.authStateFlow
 import com.example.ui.screens.BibliaScreen
 import com.example.ui.screens.LogosScreen
 import com.example.ui.screens.NotasScreen
 import com.example.ui.screens.StrongScreen
-import com.example.ui.signOut
 import com.example.ui.theme.DeepBurnishedGold
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.RadiantCreamGold
 import com.example.ui.theme.RevelationGold
 import com.example.ui.theme.RevelacionTheme
 import com.example.ui.theme.SlateSanctuary
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
@@ -99,26 +86,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             RevelacionTheme {
-                AppContent()
+                RevelacionAppShell()
             }
-        }
-    }
-}
-
-@Composable
-fun AppContent(auth: FirebaseAuth = Firebase.auth) {
-    val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
-
-    if (user == null) {
-        AuthScreen(onAuthSuccess = {})
-    } else {
-        val uid = user.uid
-        key(uid) {
-            RevelacionAppShell(
-                currentUserId = uid,
-                userDisplayName = user.displayName ?: user.email ?: "Usuario"
-            )
         }
     }
 }
@@ -139,12 +108,8 @@ private val destinations = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RevelacionAppShell(
-    currentUserId: String,
-    userDisplayName: String
-) {
+fun RevelacionAppShell() {
     val viewModel: RevelacionViewModel = viewModel(
-        key = currentUserId,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -152,16 +117,12 @@ fun RevelacionAppShell(
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
-                RevelacionViewModel(RevelacionRepository(db), currentUserId)
+                RevelacionViewModel(RevelacionRepository(db))
             }
         }
     )
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
-    var showAccountMenu by remember { mutableStateOf(false) }
 
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
@@ -220,7 +181,7 @@ fun RevelacionAppShell(
                             Surface(
                                 shape = CircleShape,
                                 border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.7f)),
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(30.dp)
                             ) {
                                 Image(
                                     painter = painterResource(id = R.drawable.hero_revelacion),
@@ -233,50 +194,18 @@ fun RevelacionAppShell(
                             }
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = stringResource(R.string.app_name).uppercase(),
-                                style = MaterialTheme.typography.titleLarge,
+                                text = stringResource(R.string.brand_title).uppercase(),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 3.sp,
+                                    shadow = Shadow(
+                                        color = RevelationGold.copy(alpha = 0.45f),
+                                        offset = Offset(0f, 0f),
+                                        blurRadius = 14f
+                                    )
+                                ),
                                 color = RadiantCreamGold
                             )
-                        }
-                    },
-                    actions = {
-                        Box {
-                            IconButton(onClick = { showAccountMenu = true }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccountCircle,
-                                    contentDescription = "Cuenta de usuario",
-                                    tint = RevelationGold
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showAccountMenu,
-                                onDismissRequest = { showAccountMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = userDisplayName,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = RadiantCreamGold
-                                        )
-                                    },
-                                    onClick = { showAccountMenu = false }
-                                )
-                                DropdownMenuItem(
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
-                                    },
-                                    text = { Text(stringResource(R.string.auth_sign_out)) },
-                                    onClick = {
-                                        showAccountMenu = false
-                                        signOut(credentialManager, scope)
-                                    }
-                                )
-                            }
                         }
                     }
                 )
@@ -413,12 +342,9 @@ fun RevelacionAppShell(
                             onSelectNote = viewModel::selectNoteForPreview,
                             onCloseEditor = viewModel::closeNoteEditor,
                             onTitleChange = viewModel::updateDraftTitle,
-                            onVerseRefChange = viewModel::updateDraftVerseRef,
-                            onVersionChange = viewModel::updateDraftBibleVersion,
                             onContentChange = viewModel::updateDraftContent,
                             onDeleteNote = viewModel::deleteNote,
-                            formatSingleNote = viewModel::formatSingleNoteForExport,
-                            formatAllNotes = viewModel::formatAllNotesForExport,
+                            formatNoteForShare = viewModel::formatActiveNoteForShare,
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )

@@ -1,10 +1,7 @@
 package com.example.data
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 
 enum class AppTab(val route: String) {
     BIBLIA("biblia"),
@@ -22,26 +19,10 @@ sealed interface UiState<out T> {
 @Keep
 @IgnoreExtraProperties
 data class StudyNote(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val title: String = "",
-    val verseRef: String = "",
-    val bibleVersion: String = "",
-    val content: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
-)
-
-@Keep
-@IgnoreExtraProperties
-data class CustomBibleVersion(
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val code: String = "",
-    val name: String = "",
-    val description: String = "",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val id: String = "",
+    val titulo: String = "",
+    val contenido: String = "",
+    val fechaActualizacion: Long = 0L
 )
 
 data class BibleVersionOption(

@@ -17,14 +17,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.RadiantCreamGold
@@ -62,12 +65,32 @@ fun HeroArtworkBanner(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                RevelationGold.copy(alpha = 0.14f),
+                                RevelationGold.copy(alpha = 0.16f),
                                 ObsidianNight.copy(alpha = 0.96f)
                             )
                         )
                     )
             ) {
+                Text(
+                    text = stringResource(R.string.brand_title).uppercase(),
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 44.sp,
+                        lineHeight = 50.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 6.sp,
+                        shadow = Shadow(
+                            color = RevelationGold.copy(alpha = 0.6f),
+                            offset = Offset(0f, 0f),
+                            blurRadius = 24f
+                        )
+                    ),
+                    color = RadiantCreamGold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp, bottom = 12.dp, start = 16.dp, end = 16.dp)
+                        .testTag("brand_title_banner")
+                )
                 Image(
                     painter = painterResource(id = R.drawable.hero_revelacion),
                     contentDescription = stringResource(R.string.hero_image_cd),
@@ -75,7 +98,6 @@ fun HeroArtworkBanner(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 )
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -90,7 +112,7 @@ fun HeroArtworkBanner(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 2.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp, top = 2.dp)
                 )
             }
         }

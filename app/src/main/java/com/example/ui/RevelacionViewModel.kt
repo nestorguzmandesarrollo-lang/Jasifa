@@ -7,7 +7,6 @@ import com.example.data.AppTab
 import com.example.data.BibleCatalog
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
-import com.example.data.CustomBibleVersion
 import com.example.data.RevelacionRepository
 import com.example.data.StrongEntry
 import com.example.data.StrongLanguage
@@ -30,16 +29,14 @@ import java.util.Date
 import java.util.Locale
 
 data class NoteDraft(
-    val editingNoteId: String? = null,
-    val title: String = "",
-    val verseRef: String = "",
-    val bibleVersion: String = "RVR1960",
-    val content: String = ""
+    val id: String = "",
+    val titulo: String = "",
+    val contenido: String = "",
+    val isEditingExisting: Boolean = false
 )
 
 class RevelacionViewModel(
-    private val repository: RevelacionRepository,
-    private val currentUserId: String
+    private val repository: RevelacionRepository
 ) : ViewModel() {
 
     private val _activeTab = MutableStateFlow(AppTab.BIBLIA)
@@ -61,37 +58,10 @@ class RevelacionViewModel(
     private val _bibleSearchQuery = MutableStateFlow("")
     val bibleSearchQuery: StateFlow<String> = _bibleSearchQuery.asStateFlow()
 
-    val customVersionsState: StateFlow<UiState<List<CustomBibleVersion>>> =
-        repository.observeCustomBibleVersions(currentUserId)
-            .map<List<CustomBibleVersion>, UiState<List<CustomBibleVersion>>> { UiState.Success(it) }
-            .catch { error ->
-                val firestoreError = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (firestoreError == null && error is CancellationException) throw error
-                val rootError = firestoreError ?: error
-                Log.w(TAG, "Error observing custom Bible versions", rootError)
-                emit(UiState.Error(rootError.message ?: "Error al cargar versiones"))
-            }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
-                initialValue = UiState.Loading
-            )
+    private val _customVersions = MutableStateFlow<List<BibleVersionOption>>(emptyList())
 
-    val allBibleVersions: StateFlow<List<BibleVersionOption>> = customVersionsState
-        .map { state ->
-            val custom = (state as? UiState.Success)?.data.orEmpty().map { item ->
-                BibleVersionOption(
-                    code = item.code,
-                    name = item.name,
-                    description = item.description.ifBlank { "Versión agregada por el usuario." },
-                    isCustom = true,
-                    customId = item.id
-                )
-            }
-            BibleCatalog.defaultVersions + custom
-        }
+    val allBibleVersions: StateFlow<List<BibleVersionOption>> = _customVersions
+        .map { custom -> BibleCatalog.defaultVersions + custom }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -138,7 +108,7 @@ class RevelacionViewModel(
 
     // --- NOTAS STATE ---
     val notesState: StateFlow<UiState<List<StudyNote>>> =
-        repository.observeNotes(currentUserId)
+        repository.observeNotes()
             .map<List<StudyNote>, UiState<List<StudyNote>>> { UiState.Success(it) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
@@ -147,7 +117,7 @@ class RevelacionViewModel(
                 if (firestoreError == null && error is CancellationException) throw error
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Error observing notes", rootError)
-                emit(UiState.Error(rootError.message ?: "Error al cargar tus notas"))
+                emit(UiState.Error(rootError.message ?: "Error al cargar las notas de Firestore"))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -155,7 +125,9 @@ class RevelacionViewModel(
                 initialValue = UiState.Loading
             )
 
-    private val _noteDraft = MutableStateFlow(NoteDraft())
+    private val _noteDraft = MutableStateFlow(
+        NoteDraft(id = repository.generateNoteId())
+    )
     val noteDraft: StateFlow<NoteDraft> = _noteDraft.asStateFlow()
 
     private val _selectedNoteId = MutableStateFlow<String?>(null)
@@ -179,7 +151,6 @@ class RevelacionViewModel(
         _statusMessage.value = message
     }
 
-    // Biblia actions
     fun selectVersion(code: String) {
         _selectedVersionCode.value = code
     }
@@ -201,41 +172,31 @@ class RevelacionViewModel(
     }
 
     fun addCustomBibleVersion(code: String, name: String, description: String) {
-        val cleanCode = code.trim().uppercase()
-        val cleanName = name.trim()
+        val cleanCode = code.trim().uppercase().take(20)
+        val cleanName = name.trim().take(120)
         if (cleanCode.length < 2 || cleanName.length < 2) {
             _statusMessage.value = "Ingresa una sigla y nombre válidos (mínimo 2 caracteres)."
             return
         }
-        viewModelScope.launch {
-            val result = repository.addCustomBibleVersion(cleanCode, cleanName, description)
-            result.fold(
-                onSuccess = {
-                    _selectedVersionCode.value = cleanCode
-                    _statusMessage.value = "Versión $cleanCode agregada correctamente."
-                },
-                onFailure = { e ->
-                    _statusMessage.value = e.localizedMessage ?: "No se pudo agregar la versión."
-                }
+        val customId = "custom_${System.currentTimeMillis()}"
+        _customVersions.value = _customVersions.value.filterNot { it.code == cleanCode } +
+            BibleVersionOption(
+                code = cleanCode,
+                name = cleanName,
+                description = description.trim().ifBlank { "Versión agregada por el usuario." },
+                isCustom = true,
+                customId = customId
             )
-        }
+        _selectedVersionCode.value = cleanCode
+        _statusMessage.value = "Versión $cleanCode agregada correctamente."
     }
 
-    fun deleteCustomBibleVersion(versionId: String, code: String) {
-        viewModelScope.launch {
-            val result = repository.deleteCustomBibleVersion(versionId)
-            result.fold(
-                onSuccess = {
-                    if (_selectedVersionCode.value == code) {
-                        _selectedVersionCode.value = "RVR1960"
-                    }
-                    _statusMessage.value = "Versión $code eliminada."
-                },
-                onFailure = { e ->
-                    _statusMessage.value = e.localizedMessage ?: "No se pudo eliminar la versión."
-                }
-            )
+    fun deleteCustomBibleVersion(customId: String, code: String) {
+        _customVersions.value = _customVersions.value.filterNot { it.customId == customId }
+        if (_selectedVersionCode.value == code) {
+            _selectedVersionCode.value = "RVR1960"
         }
+        _statusMessage.value = "Versión $code eliminada."
     }
 
     fun openStrongWithCode(code: String) {
@@ -252,15 +213,13 @@ class RevelacionViewModel(
         _strongLanguage.value = language
     }
 
-    // Notas actions
     fun startNoteFromVerse(verse: BibleVerse, versionCode: String) {
         _selectedNoteId.value = null
         _noteDraft.value = NoteDraft(
-            editingNoteId = null,
-            title = "Estudio: ${verse.reference}",
-            verseRef = verse.reference,
-            bibleVersion = versionCode,
-            content = "«${verse.textForVersion(versionCode)}» (${verse.reference}, $versionCode)\n\nObservaciones:\n"
+            id = repository.generateNoteId(),
+            titulo = "Estudio: ${verse.reference} ($versionCode)",
+            contenido = "«${verse.textForVersion(versionCode)}» — ${verse.reference} ($versionCode)\n\nObservaciones:\n",
+            isEditingExisting = false
         )
         _isNoteEditorOpen.value = true
         _activeTab.value = AppTab.NOTAS
@@ -269,15 +228,14 @@ class RevelacionViewModel(
     fun startNoteFromStrong(entry: StrongEntry) {
         _selectedNoteId.value = null
         _noteDraft.value = NoteDraft(
-            editingNoteId = null,
-            title = "Raíz Strong ${entry.code} (${entry.transliteration})",
-            verseRef = entry.keyVerseRef,
-            bibleVersion = _selectedVersionCode.value,
-            content = "${entry.code} — ${entry.originalWord} (${entry.transliteration})\n" +
-                "Idioma: ${entry.language.label}\n" +
+            id = repository.generateNoteId(),
+            titulo = "Raíz Strong ${entry.code} (${entry.transliteration})",
+            contenido = "${entry.code} — ${entry.originalWord} (${entry.transliteration})\n" +
+                "Idioma: ${entry.language.label} · ${entry.keyVerseRef}\n" +
                 "Raíz: ${entry.rootInfo}\n" +
                 "Significado: ${entry.definition}\n" +
-                "Uso bíblico: ${entry.usageExample}\n\nNotas personales:\n"
+                "Uso bíblico: ${entry.usageExample}\n\nNotas personales:\n",
+            isEditingExisting = false
         )
         _isNoteEditorOpen.value = true
         _activeTab.value = AppTab.NOTAS
@@ -285,7 +243,12 @@ class RevelacionViewModel(
 
     fun startNewNote() {
         _selectedNoteId.value = null
-        _noteDraft.value = NoteDraft(bibleVersion = _selectedVersionCode.value)
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "",
+            contenido = "",
+            isEditingExisting = false
+        )
         _isNoteEditorOpen.value = true
     }
 
@@ -296,11 +259,10 @@ class RevelacionViewModel(
     fun startEditingNote(note: StudyNote) {
         _selectedNoteId.value = note.id
         _noteDraft.value = NoteDraft(
-            editingNoteId = note.id,
-            title = note.title,
-            verseRef = note.verseRef,
-            bibleVersion = note.bibleVersion.ifBlank { _selectedVersionCode.value },
-            content = note.content
+            id = note.id,
+            titulo = note.titulo,
+            contenido = note.contenido,
+            isEditingExisting = true
         )
         _isNoteEditorOpen.value = true
     }
@@ -309,73 +271,52 @@ class RevelacionViewModel(
         _isNoteEditorOpen.value = false
     }
 
-    fun updateDraftTitle(title: String) {
-        _noteDraft.value = _noteDraft.value.copy(title = title)
+    fun updateDraftTitle(titulo: String) {
+        _noteDraft.value = _noteDraft.value.copy(titulo = titulo)
     }
 
-    fun updateDraftVerseRef(verseRef: String) {
-        _noteDraft.value = _noteDraft.value.copy(verseRef = verseRef)
-    }
-
-    fun updateDraftBibleVersion(version: String) {
-        _noteDraft.value = _noteDraft.value.copy(bibleVersion = version)
-    }
-
-    fun updateDraftContent(content: String) {
-        _noteDraft.value = _noteDraft.value.copy(content = content)
+    fun updateDraftContent(contenido: String) {
+        _noteDraft.value = _noteDraft.value.copy(contenido = contenido)
     }
 
     fun saveCurrentNote() {
         val draft = _noteDraft.value
-        val title = draft.title.trim()
-        val content = draft.content.trim()
-        if (title.isEmpty()) {
-            _statusMessage.value = "Escribe un título antes de guardar la nota."
+        val cleanTitle = draft.titulo.trim()
+        val cleanContent = draft.contenido.trim()
+        if (cleanTitle.isEmpty()) {
+            _statusMessage.value = "Escribe un título antes de guardar."
             return
         }
-        if (content.isEmpty()) {
+        if (cleanContent.isEmpty()) {
             _statusMessage.value = "Escribe el contenido de la nota antes de guardar."
             return
         }
         if (_isSavingNote.value) return
 
+        val noteId = draft.id.ifBlank { repository.generateNoteId() }
         viewModelScope.launch {
             _isSavingNote.value = true
-            val editingId = draft.editingNoteId
-            if (editingId == null) {
-                val res = repository.createNote(
-                    title = title,
-                    verseRef = draft.verseRef,
-                    bibleVersion = draft.bibleVersion,
-                    content = content
-                )
-                res.fold(
-                    onSuccess = { newId ->
-                        _selectedNoteId.value = newId
-                        _noteDraft.value = draft.copy(editingNoteId = newId)
-                        _statusMessage.value = "Nota guardada en tu cuenta."
-                    },
-                    onFailure = { e ->
-                        _statusMessage.value = e.localizedMessage ?: "No se pudo guardar la nota."
-                    }
-                )
-            } else {
-                val res = repository.updateNote(
-                    noteId = editingId,
-                    title = title,
-                    verseRef = draft.verseRef,
-                    bibleVersion = draft.bibleVersion,
-                    content = content
-                )
-                res.fold(
-                    onSuccess = {
-                        _statusMessage.value = "Cambios guardados correctamente."
-                    },
-                    onFailure = { e ->
-                        _statusMessage.value = e.localizedMessage ?: "No se pudo actualizar la nota."
-                    }
-                )
-            }
+            val res = repository.saveNote(
+                id = noteId,
+                titulo = cleanTitle,
+                contenido = cleanContent
+            )
+            res.fold(
+                onSuccess = { saved ->
+                    _selectedNoteId.value = saved.id
+                    _noteDraft.value = draft.copy(
+                        id = saved.id,
+                        titulo = saved.titulo,
+                        contenido = saved.contenido,
+                        isEditingExisting = true
+                    )
+                    _statusMessage.value = "Guardado en Firestore"
+                },
+                onFailure = { e ->
+                    val errDetail = e.message ?: e.localizedMessage ?: e.toString()
+                    _statusMessage.value = "Error al guardar en Firestore: $errDetail"
+                }
+            )
             _isSavingNote.value = false
         }
     }
@@ -388,62 +329,43 @@ class RevelacionViewModel(
                     if (_selectedNoteId.value == noteId) {
                         _selectedNoteId.value = null
                     }
-                    if (_noteDraft.value.editingNoteId == noteId) {
-                        _noteDraft.value = NoteDraft(bibleVersion = _selectedVersionCode.value)
+                    if (_noteDraft.value.id == noteId) {
+                        _noteDraft.value = NoteDraft(id = repository.generateNoteId())
                     }
-                    _statusMessage.value = "Nota eliminada."
+                    _statusMessage.value = "Nota eliminada de Firestore"
                 },
                 onFailure = { e ->
-                    _statusMessage.value = e.localizedMessage ?: "No se pudo eliminar la nota."
+                    val errDetail = e.message ?: e.localizedMessage ?: e.toString()
+                    _statusMessage.value = "Error al eliminar: $errDetail"
                 }
             )
         }
     }
 
-    fun formatSingleNoteForExport(): String {
+    fun formatActiveNoteForShare(): String {
         val draft = _noteDraft.value
         val notes = (notesState.value as? UiState.Success)?.data.orEmpty()
         val selected = notes.firstOrNull { it.id == _selectedNoteId.value }
 
-        val title = if (_isNoteEditorOpen.value && draft.title.isNotBlank()) draft.title else selected?.title ?: draft.title
-        val ref = if (_isNoteEditorOpen.value && draft.content.isNotBlank()) draft.verseRef else selected?.verseRef ?: draft.verseRef
-        val ver = if (_isNoteEditorOpen.value && draft.content.isNotBlank()) draft.bibleVersion else selected?.bibleVersion ?: draft.bibleVersion
-        val body = if (_isNoteEditorOpen.value && draft.content.isNotBlank()) draft.content else selected?.content ?: draft.content
-
-        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
-        return buildString {
-            appendLine("========================================")
-            appendLine("REVELACIÓN · NOTA DE ESTUDIO BÍBLICO")
-            appendLine("========================================")
-            appendLine("Título: ${title.ifBlank { "Sin título" }}")
-            if (ref.isNotBlank()) appendLine("Referencia: $ref")
-            if (ver.isNotBlank()) appendLine("Versión: $ver")
-            appendLine("Exportado: $dateStr")
-            appendLine("----------------------------------------")
-            appendLine(body.ifBlank { "(Sin contenido)" })
-            appendLine()
+        val titulo = if (_isNoteEditorOpen.value && draft.titulo.isNotBlank()) {
+            draft.titulo
+        } else {
+            selected?.titulo ?: draft.titulo
         }
-    }
+        val contenido = if (_isNoteEditorOpen.value && draft.contenido.isNotBlank()) {
+            draft.contenido
+        } else {
+            selected?.contenido ?: draft.contenido
+        }
+        val timestamp = selected?.fechaActualizacion?.takeIf { it > 0L } ?: System.currentTimeMillis()
+        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(timestamp))
 
-    fun formatAllNotesForExport(): String {
-        val notes = (notesState.value as? UiState.Success)?.data.orEmpty()
-        if (notes.isEmpty()) return formatSingleNoteForExport()
-        val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
         return buildString {
-            appendLine("========================================")
-            appendLine("REVELACIÓN · CUADERNO DE ESTUDIO BÍBLICO")
-            appendLine("Exportado: $dateStr · Total: ${notes.size} notas")
-            appendLine("========================================")
-            appendLine()
-            notes.forEachIndexed { index, note ->
-                appendLine("${index + 1}. ${note.title}")
-                if (note.verseRef.isNotBlank() || note.bibleVersion.isNotBlank()) {
-                    appendLine("   Referencia: ${note.verseRef} ${if (note.bibleVersion.isNotBlank()) "(${note.bibleVersion})" else ""}".trim())
-                }
-                appendLine("----------------------------------------")
-                appendLine(note.content)
-                appendLine()
-            }
+            appendLine("JASIFÁ · NOTA DE ESTUDIO")
+            appendLine("Título: ${titulo.ifBlank { "Sin título" }}")
+            appendLine("Fecha: $dateStr")
+            appendLine("----------------------------------------")
+            appendLine(contenido.ifBlank { "(Sin contenido)" })
         }
     }
 

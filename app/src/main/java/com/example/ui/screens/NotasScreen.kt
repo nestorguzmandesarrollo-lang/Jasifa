@@ -1,8 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,12 +23,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +34,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +67,7 @@ import com.example.ui.theme.SlateSanctuary
 import com.example.ui.theme.StoneAltar
 import com.example.ui.theme.StoneElevated
 import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -89,44 +84,33 @@ fun NotasScreen(
     onSelectNote: (StudyNote) -> Unit,
     onCloseEditor: () -> Unit,
     onTitleChange: (String) -> Unit,
-    onVerseRefChange: (String) -> Unit,
-    onVersionChange: (String) -> Unit,
     onContentChange: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
-    formatSingleNote: () -> String,
-    formatAllNotes: () -> String,
+    formatNoteForShare: () -> String,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showExportDialog by remember { mutableStateOf(false) }
-    var pendingExportText by remember { mutableStateOf("") }
     var notePendingDelete by remember { mutableStateOf<StudyNote?>(null) }
-
-    val createDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(pendingExportText.toByteArray(Charsets.UTF_8))
-                }
-                onShowMessage("Notas exportadas correctamente.")
-            } catch (e: Exception) {
-                onShowMessage("No se pudo guardar el archivo: ${e.localizedMessage ?: "error"}")
-            }
-        }
-    }
 
     val notesList = (notesState as? UiState.Success)?.data.orEmpty()
     val selectedNote = notesList.firstOrNull { it.id == selectedNoteId } ?: notesList.firstOrNull()
+
+    fun sharePlainText(title: String, bodyText: String) {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "Nota de estudio · Jasifá" })
+            putExtra(Intent.EXTRA_TEXT, bodyText)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Exportar nota"))
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Barra principal con los 4 botones solicitados: Nuevo, Guardar, Editar, Exportar
+        // Barra principal con los 4 botones: Nuevo, Guardar, Editar, Exportar
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SlateSanctuary),
@@ -161,7 +145,7 @@ fun NotasScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        // 1. Botón Nuevo
+                        // 1. Nuevo
                         FilledTonalButton(
                             onClick = onNewNote,
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -179,10 +163,10 @@ fun NotasScreen(
                             Text(stringResource(R.string.notas_btn_new))
                         }
 
-                        // 2. Botón Guardar
+                        // 2. Guardar
                         Button(
                             onClick = onSaveNote,
-                            enabled = !isSaving && (isEditorOpen || draft.title.isNotBlank() || draft.content.isNotBlank()),
+                            enabled = !isSaving && (isEditorOpen || draft.titulo.isNotBlank() || draft.contenido.isNotBlank()),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = RevelationGold,
                                 contentColor = ObsidianNight
@@ -206,7 +190,7 @@ fun NotasScreen(
                             Text(stringResource(R.string.notas_btn_save))
                         }
 
-                        // 3. Botón Editar
+                        // 3. Editar
                         OutlinedButton(
                             onClick = {
                                 if (selectedNote != null) {
@@ -229,10 +213,14 @@ fun NotasScreen(
                             Text(stringResource(R.string.notas_btn_edit))
                         }
 
-                        // 4. Botón Exportar
+                        // 4. Exportar (comparte como texto plano con Intent.ACTION_SEND)
                         OutlinedButton(
-                            onClick = { showExportDialog = true },
-                            enabled = notesList.isNotEmpty() || draft.content.isNotBlank(),
+                            onClick = {
+                                val text = formatNoteForShare()
+                                val title = draft.titulo.ifBlank { selectedNote?.titulo.orEmpty() }
+                                sharePlainText(title, text)
+                            },
+                            enabled = notesList.isNotEmpty() || draft.contenido.isNotBlank(),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.secondary
@@ -271,11 +259,20 @@ fun NotasScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (draft.editingNoteId == null) "Nueva nota" else "Editando nota",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = RadiantCreamGold
-                            )
+                            Column {
+                                Text(
+                                    text = if (draft.isEditingExisting) "Editando nota" else "Nueva nota",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = RadiantCreamGold
+                                )
+                                if (draft.id.isNotBlank()) {
+                                    Text(
+                                        text = "ID: ${draft.id}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             IconButton(onClick = onCloseEditor) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -285,7 +282,7 @@ fun NotasScreen(
                         }
 
                         OutlinedTextField(
-                            value = draft.title,
+                            value = draft.titulo,
                             onValueChange = { onTitleChange(it.take(160)) },
                             label = { Text(stringResource(R.string.notas_title_hint)) },
                             singleLine = true,
@@ -300,40 +297,8 @@ fun NotasScreen(
                                 .testTag("notas_title_input")
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = draft.verseRef,
-                                onValueChange = { onVerseRefChange(it.take(100)) },
-                                label = { Text(stringResource(R.string.notas_ref_hint)) },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = RevelationGold,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    focusedContainerColor = SlateSanctuary,
-                                    unfocusedContainerColor = SlateSanctuary
-                                ),
-                                modifier = Modifier.weight(1.7f)
-                            )
-                            OutlinedTextField(
-                                value = draft.bibleVersion,
-                                onValueChange = { onVersionChange(it.take(30)) },
-                                label = { Text("Versión") },
-                                singleLine = true,
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = RevelationGold,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    focusedContainerColor = SlateSanctuary,
-                                    unfocusedContainerColor = SlateSanctuary
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-
                         OutlinedTextField(
-                            value = draft.content,
+                            value = draft.contenido,
                             onValueChange = { onContentChange(it.take(20000)) },
                             label = { Text(stringResource(R.string.notas_content_hint)) },
                             minLines = 5,
@@ -353,7 +318,7 @@ fun NotasScreen(
             }
         }
 
-        // Lista de notas guardadas
+        // Lista en tiempo real desde Cloud Firestore (notas_estudio)
         when (notesState) {
             is UiState.Loading -> {
                 item {
@@ -430,7 +395,16 @@ fun NotasScreen(
                             onEdit = { onEditNote(note) },
                             onExport = {
                                 onSelectNote(note)
-                                showExportDialog = true
+                                val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                                    .format(Date(note.fechaActualizacion.takeIf { it > 0L } ?: System.currentTimeMillis()))
+                                val text = buildString {
+                                    appendLine("JASIFÁ · NOTA DE ESTUDIO")
+                                    appendLine("Título: ${note.titulo}")
+                                    appendLine("Fecha: $dateStr")
+                                    appendLine("----------------------------------------")
+                                    appendLine(note.contenido)
+                                }
+                                sharePlainText(note.titulo, text)
                             },
                             onDelete = { notePendingDelete = note }
                         )
@@ -440,110 +414,12 @@ fun NotasScreen(
         }
     }
 
-    if (showExportDialog) {
-        AlertDialog(
-            onDismissRequest = { showExportDialog = false },
-            containerColor = SlateSanctuary,
-            title = {
-                Text(
-                    text = stringResource(R.string.notas_export_dialog_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = RadiantCreamGold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
-                        onClick = {
-                            pendingExportText = formatSingleNote()
-                            showExportDialog = false
-                            createDocumentLauncher.launch("nota_revelacion.txt")
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RevelationGold,
-                            contentColor = ObsidianNight
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.notas_export_file_single))
-                    }
-
-                    if (notesList.isNotEmpty()) {
-                        FilledTonalButton(
-                            onClick = {
-                                pendingExportText = formatAllNotes()
-                                showExportDialog = false
-                                createDocumentLauncher.launch("cuaderno_revelacion.txt")
-                            },
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = DeepBurnishedGold,
-                                contentColor = RadiantCreamGold
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.notas_export_file_all))
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    OutlinedButton(
-                        onClick = {
-                            val text = formatSingleNote()
-                            showExportDialog = false
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_SUBJECT, "Nota de estudio · Revelación")
-                                putExtra(Intent.EXTRA_TEXT, text)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Exportar nota"))
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.notas_export_share_single))
-                    }
-
-                    if (notesList.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = {
-                                val text = formatAllNotes()
-                                showExportDialog = false
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Cuaderno de estudio · Revelación")
-                                    putExtra(Intent.EXTRA_TEXT, text)
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "Exportar todas las notas"))
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(stringResource(R.string.notas_export_share_all))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showExportDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
-
     notePendingDelete?.let { note ->
         AlertDialog(
             onDismissRequest = { notePendingDelete = null },
             containerColor = SlateSanctuary,
             title = { Text("¿Eliminar nota?", color = RadiantCreamGold) },
-            text = { Text("Se eliminará «${note.title}» de forma permanente.") },
+            text = { Text("Se eliminará «${note.titulo}» de Cloud Firestore.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -576,10 +452,10 @@ private fun SavedNoteCard(
     onExport: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val dateLabel = remember(note.updatedAt, note.createdAt) {
-        val ts = note.updatedAt ?: note.createdAt
-        if (ts != null) {
-            SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault()).format(ts.toDate())
+    val dateLabel = remember(note.fechaActualizacion) {
+        if (note.fechaActualizacion > 0L) {
+            SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault())
+                .format(Date(note.fechaActualizacion))
         } else {
             "Reciente"
         }
@@ -612,18 +488,14 @@ private fun SavedNoteCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = note.title,
+                        text = note.titulo,
                         style = MaterialTheme.typography.titleMedium,
                         color = RadiantCreamGold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = buildString {
-                            if (note.verseRef.isNotBlank()) append("${note.verseRef} · ")
-                            if (note.bibleVersion.isNotBlank()) append("${note.bibleVersion} · ")
-                            append(dateLabel)
-                        },
+                        text = dateLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -655,7 +527,7 @@ private fun SavedNoteCard(
             }
 
             Text(
-                text = note.content,
+                text = note.contenido,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 4,
