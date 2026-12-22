@@ -29,8 +29,7 @@ service cloud.firestore {
     }
 
     match /notas_estudio/{notaId} {
-      allow list: if true;
-      allow get: if isValidId(notaId);
+      allow read: if true;
       allow create, update: if isValidId(notaId) && isValidNota(incoming(), notaId);
       allow delete: if isValidId(notaId);
     }

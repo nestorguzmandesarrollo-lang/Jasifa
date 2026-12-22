@@ -8,31 +8,44 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ManageSearch
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -58,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -66,12 +80,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AppTab
+import com.example.data.BibleJsonRepository
 import com.example.data.RevelacionRepository
 import com.example.ui.RevelacionViewModel
 import com.example.ui.screens.BibliaScreen
+import com.example.ui.screens.HermeneuticaScreen
+import com.example.ui.screens.HexegesisScreen
 import com.example.ui.screens.LogosScreen
 import com.example.ui.screens.NotasScreen
 import com.example.ui.screens.StrongScreen
+import com.example.ui.screens.TeologiaScreen
 import com.example.ui.theme.DeepBurnishedGold
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.RadiantCreamGold
@@ -95,15 +113,19 @@ class MainActivity : ComponentActivity() {
 private data class NavDestination(
     val tab: AppTab,
     val labelRes: Int,
+    val contentDescRes: Int,
     val icon: ImageVector,
     val testTag: String
 )
 
 private val destinations = listOf(
-    NavDestination(AppTab.BIBLIA, R.string.nav_biblia, Icons.Rounded.MenuBook, "nav_biblia"),
-    NavDestination(AppTab.STRONG, R.string.nav_strong, Icons.Rounded.Translate, "nav_strong"),
-    NavDestination(AppTab.LOGOS, R.string.nav_logos, Icons.Rounded.Language, "nav_logos"),
-    NavDestination(AppTab.NOTAS, R.string.nav_notas, Icons.Rounded.EditNote, "nav_notas")
+    NavDestination(AppTab.BIBLIA, R.string.nav_biblia, R.string.nav_biblia, Icons.AutoMirrored.Rounded.MenuBook, "nav_biblia"),
+    NavDestination(AppTab.STRONG, R.string.nav_strong, R.string.nav_strong, Icons.Rounded.Translate, "nav_strong"),
+    NavDestination(AppTab.LOGOS, R.string.nav_logos, R.string.nav_logos, Icons.Rounded.Language, "nav_logos"),
+    NavDestination(AppTab.TEOLOGIA, R.string.nav_teologia_short, R.string.nav_teologia, Icons.Rounded.AccountBalance, "nav_teologia"),
+    NavDestination(AppTab.HERMENEUTICA, R.string.nav_hermeneutica, R.string.nav_hermeneutica, Icons.AutoMirrored.Rounded.ManageSearch, "nav_hermeneutica"),
+    NavDestination(AppTab.HEXEGESIS, R.string.nav_hexegesis, R.string.nav_hexegesis, Icons.Rounded.FindInPage, "nav_hexegesis"),
+    NavDestination(AppTab.NOTAS, R.string.nav_notas, R.string.nav_notas, Icons.Rounded.EditNote, "nav_notas")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,7 +139,10 @@ fun RevelacionAppShell() {
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(databaseId)
-                RevelacionViewModel(RevelacionRepository(db))
+                RevelacionViewModel(
+                    repository = RevelacionRepository(db),
+                    bibleJsonRepository = BibleJsonRepository(app.applicationContext)
+                )
             }
         }
     )
@@ -129,14 +154,34 @@ fun RevelacionAppShell() {
 
     val versions by viewModel.allBibleVersions.collectAsStateWithLifecycle()
     val selectedVersionCode by viewModel.selectedVersionCode.collectAsStateWithLifecycle()
+    val displayedVersionCode by viewModel.displayedVersionCode.collectAsStateWithLifecycle()
+    val isUsingFallbackTranslation by viewModel.isUsingFallbackTranslation.collectAsStateWithLifecycle()
     val selectedBook by viewModel.selectedBook.collectAsStateWithLifecycle()
     val selectedChapter by viewModel.selectedChapter.collectAsStateWithLifecycle()
+    val selectedVerseNumber by viewModel.selectedVerseNumber.collectAsStateWithLifecycle()
+    val loadedChaptersForBook by viewModel.loadedChaptersForSelectedBook.collectAsStateWithLifecycle()
     val bibleSearchQuery by viewModel.bibleSearchQuery.collectAsStateWithLifecycle()
+    val matchedReference by viewModel.matchedReference.collectAsStateWithLifecycle()
+    val isWordSearchActive by viewModel.isWordSearchActive.collectAsStateWithLifecycle()
+    val isBibleLoading by viewModel.isBibleLoading.collectAsStateWithLifecycle()
+    val bibleDownloadState by viewModel.bibleDownloadState.collectAsStateWithLifecycle()
     val filteredVerses by viewModel.filteredVerses.collectAsStateWithLifecycle()
 
     val strongQuery by viewModel.strongQuery.collectAsStateWithLifecycle()
     val strongLanguage by viewModel.strongLanguage.collectAsStateWithLifecycle()
     val strongEntries by viewModel.filteredStrongEntries.collectAsStateWithLifecycle()
+
+    val theologyQuery by viewModel.theologyQuery.collectAsStateWithLifecycle()
+    val selectedTheologyDivisionId by viewModel.selectedTheologyDivisionId.collectAsStateWithLifecycle()
+    val theologyDivisions by viewModel.filteredTheologyDivisions.collectAsStateWithLifecycle()
+
+    val hermeneuticsQuery by viewModel.hermeneuticsQuery.collectAsStateWithLifecycle()
+    val selectedHermeneuticsSectionId by viewModel.selectedHermeneuticsSectionId.collectAsStateWithLifecycle()
+    val hermeneuticsSections by viewModel.filteredHermeneuticsSections.collectAsStateWithLifecycle()
+
+    val hexegesisQuery by viewModel.hexegesisQuery.collectAsStateWithLifecycle()
+    val selectedHexegesisStepId by viewModel.selectedHexegesisStepId.collectAsStateWithLifecycle()
+    val hexegesisSteps by viewModel.filteredHexegesisSteps.collectAsStateWithLifecycle()
 
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
@@ -212,38 +257,10 @@ fun RevelacionAppShell() {
             },
             bottomBar = {
                 if (!isWideScreen) {
-                    NavigationBar(
-                        containerColor = SlateSanctuary,
-                        tonalElevation = 8.dp
-                    ) {
-                        destinations.forEach { dest ->
-                            val selected = activeTab == dest.tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(dest.tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = dest.icon,
-                                        contentDescription = stringResource(dest.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(dest.labelRes),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = RadiantCreamGold,
-                                    selectedTextColor = RadiantCreamGold,
-                                    indicatorColor = DeepBurnishedGold,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                ),
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
-                        }
-                    }
+                    ScrollableBottomNavigationBar(
+                        activeTab = activeTab,
+                        onSelectTab = viewModel::selectTab
+                    )
                 }
             }
         ) { innerPadding ->
@@ -266,10 +283,17 @@ fun RevelacionAppShell() {
                                 icon = {
                                     Icon(
                                         imageVector = dest.icon,
-                                        contentDescription = stringResource(dest.labelRes)
+                                        contentDescription = stringResource(dest.contentDescRes)
                                     )
                                 },
-                                label = { Text(stringResource(dest.labelRes)) },
+                                label = {
+                                    Text(
+                                        text = stringResource(dest.labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 colors = NavigationRailItemDefaults.colors(
                                     selectedIconColor = RadiantCreamGold,
                                     selectedTextColor = RadiantCreamGold,
@@ -302,14 +326,26 @@ fun RevelacionAppShell() {
                         AppTab.BIBLIA -> BibliaScreen(
                             versions = versions,
                             selectedVersionCode = selectedVersionCode,
+                            displayedVersionCode = displayedVersionCode,
+                            isUsingFallbackTranslation = isUsingFallbackTranslation,
                             selectedBook = selectedBook,
                             selectedChapter = selectedChapter,
+                            selectedVerseNumber = selectedVerseNumber,
+                            loadedChaptersForBook = loadedChaptersForBook,
                             searchQuery = bibleSearchQuery,
+                            matchedReference = matchedReference,
+                            isWordSearchActive = isWordSearchActive,
+                            isBibleLoading = isBibleLoading,
+                            bibleDownloadState = bibleDownloadState,
                             verses = filteredVerses,
                             onSelectVersion = viewModel::selectVersion,
                             onSelectBook = viewModel::selectBook,
                             onSelectChapter = viewModel::selectChapter,
+                            onSelectVerse = viewModel::selectVerse,
                             onSearchQueryChange = viewModel::updateBibleSearch,
+                            onOpenSearchResult = viewModel::openSearchResult,
+                            onRetryDownload = viewModel::retryFullBibleDownload,
+                            onInspectJsonFile = viewModel::inspectBibleJsonFile,
                             onAddVersion = viewModel::addCustomBibleVersion,
                             onDeleteCustomVersion = viewModel::deleteCustomBibleVersion,
                             onStudyStrongCode = viewModel::openStrongWithCode,
@@ -330,6 +366,40 @@ fun RevelacionAppShell() {
 
                         AppTab.LOGOS -> LogosScreen(modifier = contentModifier)
 
+                        AppTab.TEOLOGIA -> TeologiaScreen(
+                            query = theologyQuery,
+                            selectedDivisionId = selectedTheologyDivisionId,
+                            divisions = theologyDivisions,
+                            onQueryChange = viewModel::updateTheologyQuery,
+                            onSelectDivision = viewModel::selectTheologyDivision,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromTheology,
+                            onSendToNotes = viewModel::startNoteFromTheology,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.HERMENEUTICA -> HermeneuticaScreen(
+                            query = hermeneuticsQuery,
+                            selectedSectionId = selectedHermeneuticsSectionId,
+                            sections = hermeneuticsSections,
+                            onQueryChange = viewModel::updateHermeneuticsQuery,
+                            onSelectSection = viewModel::selectHermeneuticsSection,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromHermeneutics,
+                            onSendToNotes = viewModel::startNoteFromHermeneutics,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.HEXEGESIS -> HexegesisScreen(
+                            query = hexegesisQuery,
+                            selectedStepId = selectedHexegesisStepId,
+                            steps = hexegesisSteps,
+                            onQueryChange = viewModel::updateHexegesisQuery,
+                            onSelectStep = viewModel::selectHexegesisStep,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromHexegesis,
+                            onOpenStrong = viewModel::openStrongFromHexegesis,
+                            onSaveToNotes = viewModel::startNoteFromHexegesis,
+                            modifier = contentModifier
+                        )
+
                         AppTab.NOTAS -> NotasScreen(
                             notesState = notesState,
                             draft = noteDraft,
@@ -344,9 +414,94 @@ fun RevelacionAppShell() {
                             onTitleChange = viewModel::updateDraftTitle,
                             onContentChange = viewModel::updateDraftContent,
                             onDeleteNote = viewModel::deleteNote,
+                            onRetryNotes = viewModel::retryNotes,
                             formatNoteForShare = viewModel::formatActiveNoteForShare,
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollableBottomNavigationBar(
+    activeTab: AppTab,
+    onSelectTab: (AppTab) -> Unit
+) {
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeTab) {
+        val index = destinations.indexOfFirst { it.tab == activeTab }
+        if (index >= 0) {
+            listState.animateScrollToItem(index)
+        }
+    }
+
+    Surface(
+        color = SlateSanctuary,
+        tonalElevation = 8.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars)
+        ) {
+            HorizontalDivider(color = RevelationGold.copy(alpha = 0.22f))
+            LazyRow(
+                state = listState,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                itemsIndexed(destinations, key = { _, item -> item.tab.route }) { _, dest ->
+                    val selected = activeTab == dest.tab
+                    val contentColor = if (selected) {
+                        RadiantCreamGold
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 76.dp, minHeight = 56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectTab(dest.tab) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag(dest.testTag)
+                    ) {
+                        Surface(
+                            color = if (selected) DeepBurnishedGold else SlateSanctuary.copy(alpha = 0f),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = dest.icon,
+                                    contentDescription = stringResource(dest.contentDescRes),
+                                    tint = contentColor,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = stringResource(dest.labelRes),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            color = contentColor,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }

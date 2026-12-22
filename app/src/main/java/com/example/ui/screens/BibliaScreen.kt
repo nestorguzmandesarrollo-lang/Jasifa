@@ -1,14 +1,19 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,28 +23,40 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,46 +64,66 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BibleCatalog
+import com.example.data.BibleJsonPreview
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
+import com.example.data.ParsedBibleReference
+import com.example.ui.BibleDownloadState
 import com.example.ui.components.HeroArtworkBanner
 import com.example.ui.theme.DeepBurnishedGold
-import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.RadiantCreamGold
-import com.example.ui.theme.RevelationGold
-import com.example.ui.theme.SlateSanctuary
-import com.example.ui.theme.StoneAltar
-import com.example.ui.theme.StoneElevated
+import java.text.Normalizer
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BibliaScreen(
     versions: List<BibleVersionOption>,
     selectedVersionCode: String,
+    displayedVersionCode: String,
+    isUsingFallbackTranslation: Boolean,
     selectedBook: String,
     selectedChapter: Int,
+    selectedVerseNumber: Int?,
+    loadedChaptersForBook: Set<Int>,
     searchQuery: String,
+    matchedReference: ParsedBibleReference?,
+    isWordSearchActive: Boolean,
+    isBibleLoading: Boolean,
+    bibleDownloadState: BibleDownloadState,
     verses: List<BibleVerse>,
     onSelectVersion: (String) -> Unit,
     onSelectBook: (String) -> Unit,
     onSelectChapter: (Int) -> Unit,
+    onSelectVerse: (Int?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onAddVersion: (code: String, name: String, description: String) -> Unit,
+    onOpenSearchResult: (BibleVerse) -> Unit,
+    onRetryDownload: () -> Unit,
+    onInspectJsonFile: (Uri, (Result<BibleJsonPreview>) -> Unit) -> Unit,
+    onAddVersion: (code: String, name: String, description: String, rawJson: String?) -> Unit,
     onDeleteCustomVersion: (customId: String, code: String) -> Unit,
     onStudyStrongCode: (String) -> Unit,
     onCreateNoteFromVerse: (BibleVerse, String) -> Unit,
@@ -94,11 +131,46 @@ fun BibliaScreen(
     modifier: Modifier = Modifier
 ) {
     var showAddVersionDialog by remember { mutableStateOf(false) }
+    var showBookPickerDialog by remember { mutableStateOf(false) }
+    var expandChapterGrid by remember { mutableStateOf(false) }
+
     val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val mainListState = rememberLazyListState()
+    val chapterRowState = rememberLazyListState()
+
     val activeVersionOption = versions.firstOrNull { it.code == selectedVersionCode } ?: versions.first()
+    val activeBookSpec = BibleCatalog.bookSpec(selectedBook)
+    val totalChapters = activeBookSpec?.chapterCount ?: 1
+    val chaptersList = remember(selectedBook, totalChapters) { (1..totalChapters).toList() }
     val copiedMsg = stringResource(R.string.biblia_copied_msg)
 
+    LaunchedEffect(selectedBook, selectedChapter) {
+        val idx = (selectedChapter - 1).coerceAtLeast(0)
+        if (idx < chaptersList.size) {
+            chapterRowState.animateScrollToItem(idx)
+        }
+    }
+
+    LaunchedEffect(selectedVerseNumber, verses, isWordSearchActive) {
+        if (!isWordSearchActive && selectedVerseNumber != null && verses.isNotEmpty()) {
+            val verseIdx = verses.indexOfFirst { it.verse == selectedVerseNumber }
+            if (verseIdx >= 0) {
+                mainListState.animateScrollToItem(index = 3 + verseIdx)
+            }
+        }
+    }
+
+    val quickBooksDisplay = remember(selectedBook) {
+        if (selectedBook in BibleCatalog.quickBooks) {
+            BibleCatalog.quickBooks
+        } else {
+            listOf(selectedBook) + BibleCatalog.quickBooks
+        }
+    }
+
     LazyColumn(
+        state = mainListState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -107,130 +179,23 @@ fun BibliaScreen(
             HeroArtworkBanner()
         }
 
-        // Versiones de la Biblia + Botón Agregar versión
+        // Tarjeta de versiones + descarga inicial discreta + "+ Agregar versión"
         item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = SlateSanctuary),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shape = MaterialTheme.shapes.large
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MenuBook,
-                                contentDescription = null,
-                                tint = RevelationGold,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Versiones de la Biblia",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = RadiantCreamGold
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { showAddVersionDialog = true },
-                            border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.65f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = RevelationGold),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("add_bible_version_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.biblia_add_version),
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(versions, key = { it.code + it.customId }) { version ->
-                            val isSelected = version.code == selectedVersionCode
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { onSelectVersion(version.code) },
-                                label = {
-                                    Text(
-                                        text = version.code,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                trailingIcon = if (version.isCustom) {
-                                    {
-                                        IconButton(
-                                            onClick = { onDeleteCustomVersion(version.customId, version.code) }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "Eliminar versión ${version.code}",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                } else null,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = StoneAltar,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    selectedContainerColor = DeepBurnishedGold,
-                                    selectedLabelColor = RadiantCreamGold
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    selectedBorderColor = RevelationGold
-                                ),
-                                modifier = Modifier.testTag("version_chip_${version.code}")
-                            )
-                        }
-                    }
-
-                    Surface(
-                        color = StoneAltar,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            Text(
-                                text = "${activeVersionOption.name} (${activeVersionOption.code})",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = RevelationGold
-                            )
-                            Text(
-                                text = activeVersionOption.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
+            VersionsSelectorCard(
+                versions = versions,
+                selectedVersionCode = selectedVersionCode,
+                activeVersionOption = activeVersionOption,
+                bibleDownloadState = bibleDownloadState,
+                onSelectVersion = onSelectVersion,
+                onRetryDownload = onRetryDownload,
+                onOpenAddDialog = { showAddVersionDialog = true },
+                onDeleteCustomVersion = onDeleteCustomVersion
+            )
         }
 
-        // Búsqueda y selector de libros/capítulos
+        // Buscador + Selector completo de 66 libros + Capítulos + Versículos + Etiqueta de traducción activa
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
@@ -239,7 +204,7 @@ fun BibliaScreen(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = null,
-                            tint = RevelationGold
+                            tint = BibliaGold
                         )
                     },
                     trailingIcon = {
@@ -252,201 +217,401 @@ fun BibliaScreen(
                             }
                         }
                     },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RevelationGold,
+                        focusedBorderColor = BibliaGold,
                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        focusedContainerColor = SlateSanctuary,
-                        unfocusedContainerColor = SlateSanctuary
+                        focusedContainerColor = BibliaCardBg,
+                        unfocusedContainerColor = BibliaCardBg
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("biblia_search_input")
                 )
 
-                if (searchQuery.isBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (matchedReference != null) {
+                    Surface(
+                        color = BibliaGold.copy(alpha = 0.14f),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        BibleCatalog.books.forEach { book ->
-                            val selected = book == selectedBook
-                            FilterChip(
-                                selected = selected,
-                                onClick = { onSelectBook(book) },
-                                label = { Text(book) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = SlateSanctuary,
-                                    selectedContainerColor = RevelationGold,
-                                    selectedLabelColor = ObsidianNight
-                                )
-                            )
-                        }
-                    }
-
-                    val chapters = BibleCatalog.chaptersForBook(selectedBook)
-                    if (chapters.size > 1) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Capítulos:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Referencia abierta: ${matchedReference.book} ${matchedReference.chapter}" +
+                                    (matchedReference.verse?.let { ":$it" } ?: ""),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = BibliaGold
                             )
-                            chapters.forEach { ch ->
-                                FilterChip(
-                                    selected = ch == selectedChapter,
-                                    onClick = { onSelectChapter(ch) },
-                                    label = { Text("$ch") }
+                            TextButton(onClick = { onSearchQueryChange("") }) {
+                                Text("Limpiar", color = RadiantCreamGold)
+                            }
+                        }
+                    }
+                }
+
+                if (!isWordSearchActive) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = BibliaCardBg),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = MaterialTheme.shapes.large
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = selectedBook,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BibliaGold
+                                    )
+                                    Text(
+                                        text = "${activeBookSpec?.testament?.label ?: "Biblia"} · $totalChapters capítulos",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { showBookPickerDialog = true },
+                                    border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.7f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BibliaGold),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.testTag("open_all_books_button")
+                                ) {
+                                    Text(
+                                        text = "66 Libros",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Abrir catálogo de 66 libros",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            // Barra rápida de libros
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                quickBooksDisplay.forEach { book ->
+                                    val selected = book == selectedBook
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onSelectBook(book) },
+                                        label = {
+                                            Text(
+                                                text = book,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = BibliaNightBg,
+                                            labelColor = MaterialTheme.colorScheme.onSurface,
+                                            selectedContainerColor = BibliaGold,
+                                            selectedLabelColor = BibliaNightBg
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                            selectedBorderColor = BibliaGold
+                                        ),
+                                        modifier = Modifier.testTag("quick_book_$book")
+                                    )
+                                }
+                            }
+
+                            // Selector interactivo de capítulos (1..N)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Capítulos (1–$totalChapters)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = RadiantCreamGold
+                                )
+                                TextButton(
+                                    onClick = { expandChapterGrid = !expandChapterGrid },
+                                    modifier = Modifier.testTag("toggle_chapter_grid_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = null,
+                                        tint = BibliaGold,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (expandChapterGrid) "Ocultar cuadrícula" else "Cuadrícula",
+                                        color = BibliaGold,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            }
+
+                            if (expandChapterGrid) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    chaptersList.forEach { ch ->
+                                        ChapterNumberPill(
+                                            number = ch,
+                                            isSelected = ch == selectedChapter,
+                                            hasLoadedJson = ch in loadedChaptersForBook,
+                                            onClick = { onSelectChapter(ch) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                LazyRow(
+                                    state = chapterRowState,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(chaptersList, key = { it }) { ch ->
+                                        ChapterNumberPill(
+                                            number = ch,
+                                            isSelected = ch == selectedChapter,
+                                            hasLoadedJson = ch in loadedChaptersForBook,
+                                            onClick = { onSelectChapter(ch) }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Selector interactivo de versículos del capítulo activo
+                            if (verses.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.FormatListNumbered,
+                                            contentDescription = null,
+                                            tint = BibliaGold,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Ir al versículo",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = RadiantCreamGold
+                                        )
+                                    }
+                                    if (selectedVerseNumber != null) {
+                                        TextButton(onClick = { onSelectVerse(null) }) {
+                                            Text(
+                                                text = "Ver todos",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = BibliaGoldDeep
+                                            )
+                                        }
+                                    }
+                                }
+
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    items(verses, key = { it.verse }) { v ->
+                                        val isVerseSelected = v.verse == selectedVerseNumber
+                                        Surface(
+                                            color = if (isVerseSelected) BibliaGold else BibliaNightBg,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (isVerseSelected) BibliaGold else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .defaultMinSize(minWidth = 44.dp, minHeight = 40.dp)
+                                                .clickable { onSelectVerse(v.verse) }
+                                                .testTag("verse_jump_${v.verse}")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = "v.${v.verse}",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (isVerseSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isVerseSelected) BibliaNightBg else RadiantCreamGold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Etiqueta discreta indicando la traducción mostrada en pantalla
+                    if (verses.isNotEmpty()) {
+                        Surface(
+                            color = if (isUsingFallbackTranslation) {
+                                BibliaGold.copy(alpha = 0.10f)
+                            } else {
+                                BibliaCardBg
+                            },
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isUsingFallbackTranslation) {
+                                    BibliaGoldDeep.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("displayed_translation_badge")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = if (isUsingFallbackTranslation) BibliaGold else BibliaGoldDeep,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isUsingFallbackTranslation) {
+                                        "Mostrando respaldo $displayedVersionCode · Selección: $selectedVersionCode"
+                                    } else {
+                                        "Mostrando $selectedBook $selectedChapter · Traducción $displayedVersionCode"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isUsingFallbackTranslation) BibliaGold else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
+                } else {
+                    Text(
+                        text = "${verses.size} resultado(s) para «${searchQuery.trim()}»",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BibliaGold
+                    )
                 }
             }
         }
 
-        // Lista de versículos
-        if (verses.isEmpty()) {
-            item {
-                Surface(
-                    color = SlateSanctuary,
-                    shape = MaterialTheme.shapes.large,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
+        when {
+            isBibleLoading -> {
+                item {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoStories,
-                            contentDescription = null,
-                            tint = RevelationGold,
-                            modifier = Modifier.size(36.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Sin resultados para «$searchQuery»",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        CircularProgressIndicator(color = BibliaGold)
                     }
                 }
             }
-        } else {
-            items(verses, key = { "${it.book}_${it.chapter}_${it.verse}" }) { verse ->
-                val text = verse.textForVersion(selectedVersionCode)
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = StoneAltar),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                color = DeepBurnishedGold,
-                                shape = MaterialTheme.shapes.small,
-                                border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.45f))
-                            ) {
-                                Text(
-                                    text = "${verse.reference} · $selectedVersionCode",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = RadiantCreamGold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
 
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = {
-                                        clipboard.setText(
-                                            AnnotatedString("«$text» — ${verse.reference} ($selectedVersionCode)")
-                                        )
-                                        onShowMessage(copiedMsg)
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ContentCopy,
-                                        contentDescription = stringResource(R.string.biblia_action_copy),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onCreateNoteFromVerse(verse, selectedVersionCode) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.EditNote,
-                                        contentDescription = stringResource(R.string.biblia_action_note),
-                                        tint = RevelationGold,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                            }
-                        }
+            verses.isEmpty() -> {
+                item {
+                    MissingChapterOrEmptyCard(
+                        isWordSearchActive = isWordSearchActive,
+                        searchQuery = searchQuery,
+                        selectedBook = selectedBook,
+                        selectedChapter = selectedChapter,
+                        selectedVersionCode = selectedVersionCode,
+                        bibleDownloadState = bibleDownloadState,
+                        loadedChaptersForBook = loadedChaptersForBook,
+                        onSelectChapter = onSelectChapter,
+                        onRetryDownload = onRetryDownload,
+                        onOpenImportDialog = { showAddVersionDialog = true }
+                    )
+                }
+            }
 
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+            else -> {
+                items(verses, key = { "${it.book}_${it.chapter}_${it.verse}" }) { verse ->
+                    val actualVersionCode = verse.activeVersionKey(selectedVersionCode)
+                    val text = verse.textForVersion(actualVersionCode)
+                    val isHighlighted = !isWordSearchActive && selectedVerseNumber == verse.verse
 
-                        if (verse.strongCodes.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                verse.strongCodes.forEach { code ->
-                                    AssistChip(
-                                        onClick = { onStudyStrongCode(code) },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Translate,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp),
-                                                tint = RevelationGold
-                                            )
-                                        },
-                                        label = { Text(code) },
-                                        colors = AssistChipDefaults.assistChipColors(
-                                            containerColor = StoneElevated,
-                                            labelColor = RadiantCreamGold
-                                        ),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                                    )
-                                }
+                    VerseReadingCard(
+                        verse = verse,
+                        versionCode = actualVersionCode,
+                        verseText = text,
+                        highlightQuery = if (isWordSearchActive) searchQuery.trim() else "",
+                        isHighlighted = isHighlighted,
+                        onCardTap = {
+                            if (isWordSearchActive) {
+                                onOpenSearchResult(verse)
+                            } else {
+                                onSelectVerse(if (isHighlighted) null else verse.verse)
                             }
-                        }
-                    }
+                        },
+                        onCopyClick = {
+                            clipboard.setText(
+                                AnnotatedString("«$text» — ${verse.reference} ($actualVersionCode)")
+                            )
+                            onShowMessage(copiedMsg)
+                        },
+                        onSendToNotesClick = {
+                            onCreateNoteFromVerse(verse, actualVersionCode)
+                        },
+                        onStudyStrongCode = onStudyStrongCode
+                    )
                 }
             }
         }
     }
 
+    if (showBookPickerDialog) {
+        BookPickerDialog(
+            selectedBook = selectedBook,
+            onSelectBook = onSelectBook,
+            onDismiss = { showBookPickerDialog = false }
+        )
+    }
+
     if (showAddVersionDialog) {
         AddBibleVersionDialog(
+            onInspectJsonFile = onInspectJsonFile,
             onDismiss = { showAddVersionDialog = false },
-            onConfirm = { code, name, desc ->
-                onAddVersion(code, name, desc)
+            onConfirm = { code, name, desc, rawJson ->
+                onAddVersion(code, name, desc, rawJson)
                 showAddVersionDialog = false
             }
         )
@@ -454,65 +619,614 @@ fun BibliaScreen(
 }
 
 @Composable
-private fun AddBibleVersionDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (code: String, name: String, description: String) -> Unit
+private fun VersionsSelectorCard(
+    versions: List<BibleVersionOption>,
+    selectedVersionCode: String,
+    activeVersionOption: BibleVersionOption,
+    bibleDownloadState: BibleDownloadState,
+    onSelectVersion: (String) -> Unit,
+    onRetryDownload: () -> Unit,
+    onOpenAddDialog: () -> Unit,
+    onDeleteCustomVersion: (customId: String, code: String) -> Unit
 ) {
-    var code by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SlateSanctuary,
-        title = {
-            Text(
-                text = stringResource(R.string.biblia_add_version_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = RadiantCreamGold
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.take(20) },
-                    label = { Text(stringResource(R.string.biblia_version_code_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(120) },
-                    label = { Text(stringResource(R.string.biblia_version_name_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it.take(300) },
-                    label = { Text(stringResource(R.string.biblia_version_desc_label)) },
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(code, name, description) },
-                enabled = code.trim().length >= 2 && name.trim().length >= 2,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RevelationGold,
-                    contentColor = ObsidianNight
-                )
+    Card(
+        colors = CardDefaults.cardColors(containerColor = BibliaCardBg),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Agregar")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MenuBook,
+                        contentDescription = null,
+                        tint = BibliaGold,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Versiones de la Biblia",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = RadiantCreamGold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenAddDialog,
+                    border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BibliaGold),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("add_bible_version_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.biblia_add_version),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(versions, key = { it.code + it.customId }) { version ->
+                    val isSelected = version.code == selectedVersionCode
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { onSelectVersion(version.code) },
+                        label = {
+                            Text(
+                                text = version.code,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        trailingIcon = if (version.isCustom) {
+                            {
+                                IconButton(
+                                    onClick = { onDeleteCustomVersion(version.customId, version.code) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Eliminar versión ${version.code}",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        } else null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = BibliaNightBg,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = DeepBurnishedGold,
+                            selectedLabelColor = RadiantCreamGold
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                            selectedBorderColor = BibliaGold
+                        ),
+                        modifier = Modifier.testTag("version_chip_${version.code}")
+                    )
+                }
+            }
+
+            Surface(
+                color = BibliaNightBg,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp)) {
+                    Text(
+                        text = "${activeVersionOption.name} (${activeVersionOption.code})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = BibliaGold
+                    )
+                    Text(
+                        text = activeVersionOption.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Barra de progreso discreta o botón "Reintentar descarga"
+            when (bibleDownloadState) {
+                is BibleDownloadState.Downloading -> {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bible_download_progress")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = BibliaGold,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Descargando Biblia completa (66 libros) para lectura sin conexión…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = BibliaGold
+                            )
+                        }
+                        if (bibleDownloadState.progress != null) {
+                            LinearProgressIndicator(
+                                progress = { bibleDownloadState.progress },
+                                color = BibliaGold,
+                                trackColor = BibliaNightBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = BibliaGold,
+                                trackColor = BibliaNightBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+                }
+
+                is BibleDownloadState.Error -> {
+                    Surface(
+                        color = BibliaNightBg,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, BibliaGoldDeep.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Sin internet para descargar los 66 libros completos.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                OutlinedButton(
+                                    onClick = onRetryDownload,
+                                    border = BorderStroke(1.dp, BibliaGold),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BibliaGold),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.testTag("retry_bible_download_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Reintentar descarga",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
+                            Text(
+                                text = bibleDownloadState.message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                modifier = Modifier.testTag("download_error_detail")
+                            )
+                        }
+                    }
+                }
+
+                else -> Unit
             }
         }
-    )
+    }
+}
+
+@Composable
+private fun ChapterNumberPill(
+    number: Int,
+    isSelected: Boolean,
+    hasLoadedJson: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = when {
+        isSelected -> BibliaGold
+        hasLoadedJson -> BibliaGoldDeep.copy(alpha = 0.85f)
+        else -> MaterialTheme.colorScheme.outlineVariant
+    }
+    Surface(
+        color = if (isSelected) BibliaGold else BibliaNightBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(if (isSelected || hasLoadedJson) 1.5.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .defaultMinSize(minWidth = 44.dp, minHeight = 42.dp)
+            .clickable(onClick = onClick)
+            .testTag("chapter_button_$number")
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "$number",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                color = when {
+                    isSelected -> BibliaNightBg
+                    hasLoadedJson -> RadiantCreamGold
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MissingChapterOrEmptyCard(
+    isWordSearchActive: Boolean,
+    searchQuery: String,
+    selectedBook: String,
+    selectedChapter: Int,
+    selectedVersionCode: String,
+    bibleDownloadState: BibleDownloadState,
+    loadedChaptersForBook: Set<Int>,
+    onSelectChapter: (Int) -> Unit,
+    onRetryDownload: () -> Unit,
+    onOpenImportDialog: () -> Unit
+) {
+    Surface(
+        color = BibliaCardBg,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, BibliaGoldDeep.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoStories,
+                contentDescription = null,
+                tint = BibliaGold,
+                modifier = Modifier.size(38.dp)
+            )
+            Text(
+                text = if (isWordSearchActive) {
+                    "Sin coincidencias para «$searchQuery»"
+                } else if (bibleDownloadState is BibleDownloadState.Downloading) {
+                    "Descargando texto completo para $selectedBook $selectedChapter…"
+                } else {
+                    "Texto de $selectedBook $selectedChapter ($selectedVersionCode) no disponible sin conexión"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                color = RadiantCreamGold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = if (isWordSearchActive) {
+                    "Prueba con otra palabra clave, una referencia exacta (ej. Hebreos 4:12 o Salmos 23) o descarga la Biblia completa."
+                } else {
+                    "Conéctate a internet para descargar el respaldo completo de los 66 libros o importa un JSON local con «+ Agregar versión»."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            if (!isWordSearchActive && loadedChaptersForBook.isNotEmpty()) {
+                Text(
+                    text = "Capítulos disponibles en $selectedBook:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = BibliaGold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    loadedChaptersForBook.sorted().take(8).forEach { ch ->
+                        AssistChip(
+                            onClick = { onSelectChapter(ch) },
+                            label = { Text("$selectedBook $ch") },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = BibliaNightBg,
+                                labelColor = BibliaGold
+                            ),
+                            border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.6f))
+                        )
+                    }
+                }
+            }
+
+            if (bibleDownloadState is BibleDownloadState.Error) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Button(
+                        onClick = onRetryDownload,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BibliaGold,
+                            contentColor = BibliaNightBg
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Reintentar descarga")
+                    }
+                    Text(
+                        text = bibleDownloadState.message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = onOpenImportDialog,
+                border = BorderStroke(1.dp, BibliaGold),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = BibliaGold)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.UploadFile,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Importar JSON propio")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VerseReadingCard(
+    verse: BibleVerse,
+    versionCode: String,
+    verseText: String,
+    highlightQuery: String,
+    isHighlighted: Boolean,
+    onCardTap: () -> Unit,
+    onCopyClick: () -> Unit,
+    onSendToNotesClick: () -> Unit,
+    onStudyStrongCode: (String) -> Unit
+) {
+    val containerColor = if (isHighlighted) {
+        BibliaGold.copy(alpha = 0.12f)
+    } else {
+        BibliaCardBg
+    }
+    val borderColor = if (isHighlighted) {
+        BibliaGold
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(if (isHighlighted) 1.8.dp else 1.dp, borderColor),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onCardTap)
+            .testTag("verse_card_${verse.book}_${verse.chapter}_${verse.verse}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = if (isHighlighted) BibliaGold else DeepBurnishedGold,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.55f))
+                ) {
+                    Text(
+                        text = "${verse.reference} · $versionCode",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isHighlighted) BibliaNightBg else RadiantCreamGold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onCopyClick) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = stringResource(R.string.biblia_action_copy),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(onClick = onSendToNotesClick) {
+                        Icon(
+                            imageVector = Icons.Rounded.EditNote,
+                            contentDescription = stringResource(R.string.biblia_action_note),
+                            tint = BibliaGold,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = buildHighlightedVerseText(verseText, highlightQuery),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            AnimatedVisibility(visible = isHighlighted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onCopyClick,
+                        border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BibliaGold),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copiar cita")
+                    }
+                    Button(
+                        onClick = onSendToNotesClick,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BibliaGold,
+                            contentColor = BibliaNightBg
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EditNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Enviar a Notas")
+                    }
+                }
+            }
+
+            if (verse.strongCodes.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    verse.strongCodes.forEach { code ->
+                        AssistChip(
+                            onClick = { onStudyStrongCode(code) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = BibliaGold
+                                )
+                            },
+                            label = { Text(code) },
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = BibliaNightBg,
+                                labelColor = RadiantCreamGold
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun buildHighlightedVerseText(text: String, rawQuery: String): AnnotatedString {
+    val query = rawQuery.trim()
+    if (query.isEmpty()) return AnnotatedString(text)
+
+    val normQuery = stripDiacriticsLower(query)
+    if (normQuery.isEmpty()) return AnnotatedString(text)
+
+    val origIndices = ArrayList<Int>(text.length)
+    val normBuilder = StringBuilder(text.length)
+    text.forEachIndexed { idx, ch ->
+        val decomposed = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
+        for (dc in decomposed) {
+            if (Character.getType(dc) != Character.NON_SPACING_MARK.toInt()) {
+                normBuilder.append(dc.lowercaseChar())
+                origIndices.add(idx)
+            }
+        }
+    }
+    val normText = normBuilder.toString()
+
+    return buildAnnotatedString {
+        var cursorOrig = 0
+        var searchStart = 0
+        while (searchStart < normText.length) {
+            val matchNormIdx = normText.indexOf(normQuery, startIndex = searchStart)
+            if (matchNormIdx < 0) break
+
+            val origStart = origIndices[matchNormIdx]
+            val matchNormEnd = matchNormIdx + normQuery.length - 1
+            val origEndExclusive = if (matchNormEnd + 1 < origIndices.size) {
+                origIndices[matchNormEnd + 1]
+            } else {
+                text.length
+            }
+
+            if (origStart > cursorOrig) {
+                append(text.substring(cursorOrig, origStart))
+            }
+            withStyle(
+                SpanStyle(
+                    background = BibliaGold.copy(alpha = 0.28f),
+                    color = BibliaGold,
+                    fontWeight = FontWeight.Bold
+                )
+            ) {
+                append(text.substring(origStart, origEndExclusive))
+            }
+            cursorOrig = origEndExclusive
+            searchStart = matchNormIdx + normQuery.length
+        }
+        if (cursorOrig < text.length) {
+            append(text.substring(cursorOrig))
+        }
+    }
+}
+
+private fun stripDiacriticsLower(input: String): String {
+    return Normalizer.normalize(input, Normalizer.Form.NFD)
+        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        .lowercase()
 }

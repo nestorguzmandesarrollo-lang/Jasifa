@@ -1,0 +1,139 @@
+{
+  "version": "LBLA",
+  "name": "La Biblia de las Américas",
+  "books": {
+    "Génesis": {
+      "1": {
+        "1": "En el principio creó Dios los cielos y la tierra.",
+        "2": "Y la tierra estaba sin orden y vacía, y las tinieblas cubrían la superficie del abismo, y el Espíritu de Dios se movía sobre la superficie de las aguas.",
+        "3": "Entonces dijo Dios: Sea la luz. Y hubo luz.",
+        "4": "Y vio Dios que la luz era buena; y separó Dios la luz de las tinieblas.",
+        "5": "Y llamó Dios a la luz día, y a las tinieblas llamó noche. Y fue la tarde y fue la mañana: un día."
+      }
+    },
+    "Éxodo": {
+      "20": {
+        "1": "Y habló Dios todas estas palabras, diciendo:",
+        "2": "Yo soy el Señor tu Dios, que te saqué de la tierra de Egipto, de la casa de servidumbre.",
+        "3": "No tendrás otros dioses delante de mí."
+      }
+    },
+    "Josué": {
+      "1": {
+        "8": "Este libro de la ley no se apartará de tu boca, sino que meditarás en él día y noche, para que cuides de hacer todo lo que en él está escrito; porque entonces harás prosperar tu camino y tendrás éxito.",
+        "9": "¿No te lo he ordenado yo? ¡Sé fuerte y valiente! No temas ni te acobardes, porque el Señor tu Dios estará contigo dondequiera que vayas."
+      }
+    },
+    "Salmos": {
+      "1": {
+        "1": "¡Cuán bienaventurado es el hombre que no anda en el consejo de los impíos, ni se detiene en el camino de los pecadores, ni se sienta en la silla de los escarnecedores,",
+        "2": "sino que en la ley del Señor está su deleite, y en su ley medita de día y de noche!",
+        "3": "Será como árbol firmemente plantado junto a corrientes de agua, que da su fruto a su tiempo, y su hoja no se marchita; en todo lo que hace, prospera."
+      },
+      "23": {
+        "1": "El Señor es mi pastor, nada me faltará.",
+        "2": "En lugares de verdes pastos me hace descansar; junto a aguas de reposo me conduce.",
+        "3": "Él restaura mi alma; me guía por senderos de justicia por amor de su nombre.",
+        "4": "Aunque pase por el valle de sombra de muerte, no temeré mal alguno, porque tú estás conmigo; tu vara y tu cayado me infunden aliento.",
+        "5": "Tú preparas mesa delante de mí en presencia de mis enemigos; has ungido mi cabeza con aceite; mi copa está rebosando.",
+        "6": "Ciertamente el bien y la misericordia me seguirán todos los días de mi vida, y en la casa del Señor moraré por largos días."
+      },
+      "91": {
+        "1": "El que habita al abrigo del Altísimo morará a la sombra del Omnipotente.",
+        "2": "Diré yo al Señor: Refugio mío y fortaleza mía, mi Dios, en quien confío."
+      },
+      "119": {
+        "105": "Lámpara es a mis pies tu palabra, y luz para mi camino."
+      }
+    },
+    "Proverbios": {
+      "3": {
+        "5": "Confía en el Señor con todo tu corazón, y no te apoyes en tu propio entendimiento.",
+        "6": "Reconócelo en todos tus caminos, y Él enderezará tus sendas."
+      }
+    },
+    "Isaías": {
+      "40": {
+        "31": "pero los que esperan en el Señor renovarán sus fuerzas; se remontarán con alas como las águilas, correrán y no se cansarán, caminarán y no se fatigarán."
+      }
+    },
+    "Jeremías": {
+      "29": {
+        "11": "Porque yo sé los planes que tengo para vosotros —declara el Señor— planes de bienestar y no de calamidad, para daros un futuro y una esperanza."
+      }
+    },
+    "Mateo": {
+      "5": {
+        "3": "Bienaventurados los pobres en espíritu, pues de ellos es el reino de los cielos.",
+        "4": "Bienaventurados los que lloran, pues ellos serán consolados.",
+        "5": "Bienaventurados los humildes, pues ellos heredarán la tierra.",
+        "6": "Bienaventurados los que tienen hambre y sed de justicia, pues ellos serán saciados.",
+        "14": "Vosotros sois la luz del mundo. Una ciudad situada sobre un monte no se puede ocultar."
+      }
+    },
+    "Juan": {
+      "1": {
+        "1": "En el principio existía el Verbo, y el Verbo estaba con Dios, y el Verbo era Dios.",
+        "2": "Él estaba en el principio con Dios.",
+        "3": "Todas las cosas fueron hechas por medio de Él, y sin Él nada de lo que ha sido hecho, fue hecho.",
+        "4": "En Él estaba la vida, y la vida era la luz de los hombres.",
+        "5": "Y la luz brilla en las tinieblas, y las tinieblas no la comprendieron.",
+        "14": "Y el Verbo se hizo carne, y habitó entre nosotros, y vimos su gloria, gloria como del unigénito del Padre, lleno de gracia y de verdad."
+      },
+      "3": {
+        "16": "Porque de tal manera amó Dios al mundo, que dio a su Hijo unigénito, para que todo aquel que cree en Él, no se pierda, mas tenga vida eterna.",
+        "17": "Porque Dios no envió a su Hijo al mundo para juzgar al mundo, sino para que el mundo sea salvo por Él."
+      },
+      "14": {
+        "6": "Jesús le dijo: Yo soy el camino, y la verdad, y la vida; nadie viene al Padre sino por mí."
+      }
+    },
+    "Romanos": {
+      "8": {
+        "28": "Y sabemos que para los que aman a Dios, todas las cosas cooperan para bien, esto es, para los que son llamados conforme a su propósito."
+      }
+    },
+    "1 Corintios": {
+      "13": {
+        "4": "El amor es paciente, es bondadoso; el amor no tiene envidia; el amor no es jactancioso, no es arrogante;",
+        "13": "Y ahora permanecen la fe, la esperanza y el amor, estos tres; pero el mayor de ellos es el amor."
+      }
+    },
+    "Efesios": {
+      "6": {
+        "10": "Por lo demás, fortaleceos en el Señor y en el poder de su fuerza.",
+        "17": "Tomad también el yelmo de la salvación, y la espada del Espíritu que es la palabra de Dios."
+      }
+    },
+    "Filipenses": {
+      "4": {
+        "6": "Por nada estéis afanosos; antes bien, en todo, mediante oración y súplica con acción de gracias, sean dadas a conocer vuestras peticiones delante de Dios.",
+        "7": "Y la paz de Dios, que sobrepasa todo entendimiento, guardará vuestros corazones y vuestras mentes en Cristo Jesús.",
+        "13": "Todo lo puedo en Cristo que me fortalece."
+      }
+    },
+    "2 Timoteo": {
+      "3": {
+        "16": "Toda Escritura es inspirada por Dios y útil para enseñar, para reprender, para corregir, para instruir en justicia,",
+        "17": "a fin de que el hombre de Dios sea perfecto, equipado para toda buena obra."
+      }
+    },
+    "Hebreos": {
+      "4": {
+        "12": "Porque la palabra de Dios es viva y eficaz, y más cortante que cualquier espada de dos filos; penetra hasta la división del alma y del espíritu, de las coyunturas y los tuétanos, y es poderosa para discernir los pensamientos y las intenciones del corazón.",
+        "13": "Y no hay cosa creada oculta a su vista, sino que todas las cosas están al descubierto y desnudas ante los ojos de aquel a quien tenemos que dar cuenta.",
+        "14": "Teniendo, pues, un gran sumo sacerdote que trascendió los cielos, Jesús, el Hijo de Dios, retengamos nuestra fe.",
+        "15": "Porque no tenemos un sumo sacerdote que no pueda compadecerse de nuestras flaquezas, sino uno que ha sido tentado en todo como nosotros, pero sin pecado.",
+        "16": "Por tanto, acerquémonos con confianza al trono de la gracia para que recibamos misericordia, y hallemos gracia para la ayuda oportuna."
+      },
+      "11": {
+        "1": "Ahora bien, la fe es la certeza de lo que se espera, la convicción de lo que no se ve."
+      }
+    },
+    "Apocalipsis": {
+      "1": {
+        "16": "En su mano derecha tenía siete estrellas, y de su boca salía una espada aguda de dos filos; su rostro era como el sol cuando brilla con toda su fuerza."
+      }
+    }
+  }
+}

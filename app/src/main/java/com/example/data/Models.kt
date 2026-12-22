@@ -7,6 +7,9 @@ enum class AppTab(val route: String) {
     BIBLIA("biblia"),
     STRONG("strong"),
     LOGOS("logos"),
+    TEOLOGIA("teologia"),
+    HERMENEUTICA("hermeneutica"),
+    HEXEGESIS("hexegesis"),
     NOTAS("notas")
 }
 
@@ -25,12 +28,32 @@ data class StudyNote(
     val fechaActualizacion: Long = 0L
 )
 
+enum class Testament(val label: String) {
+    OT("Antiguo Testamento"),
+    NT("Nuevo Testamento")
+}
+
+data class BibleBookSpec(
+    val name: String,
+    val testament: Testament,
+    val chapterCount: Int,
+    val abbreviations: List<String> = emptyList()
+)
+
+data class ParsedBibleReference(
+    val book: String,
+    val chapter: Int,
+    val verse: Int? = null
+)
+
 data class BibleVersionOption(
     val code: String,
     val name: String,
     val description: String,
+    val assetFileName: String? = null,
     val isCustom: Boolean = false,
-    val customId: String = ""
+    val customId: String = "",
+    val localJsonFileName: String? = null
 )
 
 data class BibleVerse(
@@ -42,6 +65,14 @@ data class BibleVerse(
 ) {
     val reference: String
         get() = "$book $chapter:$verse"
+
+    fun activeVersionKey(preferred: String): String {
+        return if (textByVersion.containsKey(preferred)) {
+            preferred
+        } else {
+            textByVersion.keys.firstOrNull() ?: preferred
+        }
+    }
 
     fun textForVersion(versionCode: String): String {
         return textByVersion[versionCode]

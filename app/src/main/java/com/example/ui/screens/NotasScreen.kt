@@ -86,6 +86,7 @@ fun NotasScreen(
     onTitleChange: (String) -> Unit,
     onContentChange: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
+    onRetryNotes: () -> Unit,
     formatNoteForShare: () -> String,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -340,12 +341,27 @@ fun NotasScreen(
                         shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = notesState.message,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(16.dp)
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = notesState.message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            OutlinedButton(
+                                onClick = onRetryNotes,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.6f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            ) {
+                                Text(stringResource(R.string.logos_retry))
+                            }
+                        }
                     }
                 }
             }

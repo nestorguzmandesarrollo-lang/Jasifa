@@ -9,6 +9,10 @@
     <string name="nav_biblia">Biblia</string>
     <string name="nav_strong">Strong</string>
     <string name="nav_logos">Logos</string>
+    <string name="nav_teologia">Teología Sistemática</string>
+    <string name="nav_teologia_short">Teología</string>
+    <string name="nav_hermeneutica">Hermenéutica</string>
+    <string name="nav_hexegesis">Hexegesis</string>
     <string name="nav_notas">Notas</string>
 
     <!-- Auth -->

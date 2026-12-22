@@ -1,0 +1,71 @@
+{
+  "version": "TLA",
+  "name": "Traducción en Lenguaje Actual",
+  "books": {
+    "Génesis": {
+      "1": {
+        "1": "Cuando Dios comenzó a crear el cielo y la tierra,",
+        "2": "la tierra no tenía forma, ni había en ella nada que tuviera vida. Las aguas estaban cubiertas por una gran oscuridad, pero el Espíritu de Dios se movía sobre ellas.",
+        "3": "Entonces Dios dijo: «¡Que se haga la luz!» Y la luz se hizo.",
+        "4": "Al ver Dios que la luz era buena, la separó de la oscuridad",
+        "5": "y la llamó «día». A la oscuridad la llamó «noche». De este modo se completó el primer día."
+      }
+    },
+    "Salmos": {
+      "23": {
+        "1": "Dios mío, tú eres mi pastor; contigo nada me falta.",
+        "2": "Me haces descansar en verdes pastos, y para calmar mi sed me llevas a tranquilas aguas.",
+        "3": "Me das nuevas fuerzas y me guías por el mejor camino, porque así eres tú.",
+        "4": "Puedo cruzar lugares peligrosos y no tener miedo de nada, porque tú eres mi pastor y siempre estás a mi lado; me guías por el buen camino y me llenas de confianza.",
+        "5": "Aunque se enojen mis enemigos, tú me ofreces un banquete y me llenas de alegría; me das un trato especial y me colmas de bendiciones.",
+        "6": "Sé que tu bondad y tu amor me acompañarán todos los días de mi vida, y que viviré en tu casa para siempre."
+      },
+      "119": {
+        "105": "Tu palabra es como una lámpara que ilumina mi camino."
+      }
+    },
+    "Proverbios": {
+      "3": {
+        "5": "Pon toda tu confianza en Dios y no en lo mucho que sabes.",
+        "6": "Toma en cuenta a Dios en todas tus acciones, y él te ayudará en todo."
+      }
+    },
+    "Juan": {
+      "1": {
+        "1": "Antes de que todo comenzara, ya existía aquel que es la Palabra. La Palabra estaba con Dios, y la Palabra era Dios.",
+        "14": "Aquel que es la Palabra se hizo hombre y vivió entre nosotros. Lleno de amor y verdad, nos mostró la gloria que le correspondía como el único Hijo de Dios."
+      },
+      "3": {
+        "16": "Dios amó tanto a la gente de este mundo, que me entregó a mí, que soy su único Hijo, para que todo el que crea en mí no muera, sino que tenga vida eterna."
+      }
+    },
+    "Romanos": {
+      "8": {
+        "28": "Sabemos que Dios va preparando todo para el bien de los que lo aman, es decir, de los que él ha llamado de acuerdo con su plan."
+      }
+    },
+    "Efesios": {
+      "6": {
+        "17": "Que la salvación los proteja como un casco, y que el Espíritu de Dios los defienda con el mensaje de Dios, que es su espada."
+      }
+    },
+    "2 Timoteo": {
+      "3": {
+        "16": "Todo lo que está escrito en la Biblia es el mensaje de Dios, y es útil para enseñar a la gente, para ayudarla y corregirla, y para mostrarle cómo debe vivir."
+      }
+    },
+    "Hebreos": {
+      "4": {
+        "12": "La palabra de Dios tiene vida y poder. Es más cortante que una espada de dos filos, y penetra hasta lo más profundo de nuestro ser. Allí examina nuestros pensamientos y deseos, y deja en claro si son buenos o malos.",
+        "13": "Nada de lo que Dios ha creado puede esconderse de él. Todo está claramente expuesto ante sus ojos, y a él tendremos que rendirle cuentas.",
+        "14": "Jesús, el Hijo de Dios, es nuestro gran jefe de sacerdotes, y entró en el cielo mismo. Por eso, sigamos confiando en él.",
+        "16": "Por eso, acerquémonos con confianza al trono de nuestro Dios, porque él es bueno y nos ama. Así recibiremos su ayuda y su compasión cuando más las necesitemos."
+      }
+    },
+    "Apocalipsis": {
+      "1": {
+        "16": "En su mano derecha sostenía siete estrellas, y de su boca salía una espada muy afilada de dos filos. Su cara brillaba como el sol de mediodía."
+      }
+    }
+  }
+}
