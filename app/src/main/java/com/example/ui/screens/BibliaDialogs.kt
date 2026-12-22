@@ -275,10 +275,12 @@ private fun BookPickerRow(
 internal fun AddBibleVersionDialog(
     onInspectJsonFile: (Uri, (Result<BibleJsonPreview>) -> Unit) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (code: String, name: String, description: String, rawJson: String?) -> Unit
+    onConfirm: (code: String, name: String, description: String, rawJson: String?) -> Unit,
+    initialCode: String = "",
+    initialName: String = ""
 ) {
-    var code by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
+    var code by remember(initialCode) { mutableStateOf(initialCode) }
+    var name by remember(initialName) { mutableStateOf(initialName) }
     var description by remember { mutableStateOf("") }
     var loadedPreview by remember { mutableStateOf<BibleJsonPreview?>(null) }
     var fileError by remember { mutableStateOf<String?>(null) }

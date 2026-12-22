@@ -14,6 +14,8 @@ import com.example.data.BibleJsonPreview
 import com.example.data.BibleJsonRepository
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
+import com.example.data.CompareViewMode
+import com.example.data.ComparedVerseTranslation
 import com.example.data.DictionaryCategory
 import com.example.data.HermeneuticsCatalog
 import com.example.data.HermeneuticsSection
@@ -376,6 +378,123 @@ class RevelacionViewModel(
         }
     )
 
+    // --- COMPARAR VERSICULO STATE ---
+    private val _compareReferenceQuery = MutableStateFlow("")
+    val compareReferenceQuery: StateFlow<String> = _compareReferenceQuery.asStateFlow()
+
+    private val _compareBook = MutableStateFlow("Hebreos")
+    val compareBook: StateFlow<String> = _compareBook.asStateFlow()
+
+    private val _compareChapter = MutableStateFlow(4)
+    val compareChapter: StateFlow<Int> = _compareChapter.asStateFlow()
+
+    private val _compareVerse = MutableStateFlow(12)
+    val compareVerse: StateFlow<Int> = _compareVerse.asStateFlow()
+
+    private val _selectedCompareVersionCodes = MutableStateFlow(listOf("RVR1960", "NVI", "LBLA"))
+    val selectedCompareVersionCodes: StateFlow<List<String>> = _selectedCompareVersionCodes.asStateFlow()
+
+    private val _compareViewMode = MutableStateFlow(CompareViewMode.STACKED)
+    val compareViewMode: StateFlow<CompareViewMode> = _compareViewMode.asStateFlow()
+
+    private val _highlightCompareDifferences = MutableStateFlow(false)
+    val highlightCompareDifferences: StateFlow<Boolean> = _highlightCompareDifferences.asStateFlow()
+
+    private val _loadedCompareMaps = MutableStateFlow<Map<String, BibleBookTextMap>>(emptyMap())
+
+    private val rvr1909CompareOption = BibleVersionOption(
+        code = BibleJsonRepository.FALLBACK_CODE,
+        name = "Reina-Valera 1909",
+        description = "Texto completo offline (66 libros) incluido en la aplicación.",
+        assetFileName = "rvr1909.json"
+    )
+
+    val compareAvailableVersions: StateFlow<List<BibleVersionOption>> = _customVersions
+        .map { custom ->
+            val combined = BibleCatalog.defaultVersions + rvr1909CompareOption + custom
+            val byCode = linkedMapOf<String, BibleVersionOption>()
+            combined.forEach { option ->
+                val existing = byCode[option.code]
+                if (existing == null || option.isCustom) {
+                    byCode[option.code] = option
+                }
+            }
+            byCode.values.toList()
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = BibleCatalog.defaultVersions + rvr1909CompareOption
+        )
+
+    val compareMaxVerseInChapter: StateFlow<Int> = combine(
+        _compareBook,
+        _compareChapter,
+        _fallbackBibleContent,
+        _loadedCompareMaps
+    ) { book, chapter, fallbackMap, loadedMaps ->
+        val fallbackMax = fallbackMap[book]?.get(chapter)?.keys?.maxOrNull() ?: 0
+        val loadedMax = loadedMaps.values.maxOfOrNull { it[book]?.get(chapter)?.keys?.maxOrNull() ?: 0 } ?: 0
+        maxOf(fallbackMax, loadedMax, 1)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = 16
+    )
+
+    val compareStrongCodes: StateFlow<List<String>> = combine(
+        _compareBook,
+        _compareChapter,
+        _compareVerse
+    ) { book, chapter, verse ->
+        BibleCatalog.strongCodesFor(book, chapter, verse)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = BibleCatalog.strongCodesFor("Hebreos", 4, 12)
+    )
+
+    val comparedTranslations: StateFlow<List<ComparedVerseTranslation>> = combine(
+        compareAvailableVersions,
+        _selectedCompareVersionCodes,
+        _compareBook,
+        _compareChapter,
+        _compareVerse,
+        _fallbackBibleContent,
+        _loadedCompareMaps
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val available = values[0] as List<BibleVersionOption>
+        @Suppress("UNCHECKED_CAST")
+        val selectedCodes = values[1] as List<String>
+        val book = values[2] as String
+        val chapter = values[3] as Int
+        val verse = values[4] as Int
+        @Suppress("UNCHECKED_CAST")
+        val fallbackMap = values[5] as BibleBookTextMap
+        @Suppress("UNCHECKED_CAST")
+        val loadedMaps = values[6] as Map<String, BibleBookTextMap>
+
+        selectedCodes.mapNotNull { code ->
+            val option = available.firstOrNull { it.code == code } ?: return@mapNotNull null
+            val text = if (code == BibleJsonRepository.FALLBACK_CODE) {
+                fallbackMap[book]?.get(chapter)?.get(verse)
+            } else {
+                loadedMaps[code]?.get(book)?.get(chapter)?.get(verse)
+            }?.takeIf { it.isNotBlank() }
+
+            ComparedVerseTranslation(
+                version = option,
+                text = text,
+                isMissingLocalFile = text == null
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = emptyList()
+    )
+
     // --- NOTAS STATE ---
     private val _notesRetryTrigger = MutableStateFlow(0)
 
@@ -419,6 +538,9 @@ class RevelacionViewModel(
             viewModelScope.launch {
                 _allDictionaryEntries.value = dictRepo.loadEntries()
             }
+        }
+        viewModelScope.launch {
+            preloadCompareVersions(_selectedCompareVersionCodes.value)
         }
     }
 
@@ -546,6 +668,8 @@ class RevelacionViewModel(
                     _customVersions.value = bibleJsonRepository.getCustomVersions()
                     _selectedVersionCode.value = newOption.code
                     loadVersionContent(newOption.code)
+                    val importedMap = bibleJsonRepository.loadVersion(newOption)
+                    _loadedCompareMaps.value = _loadedCompareMaps.value + (newOption.code to importedMap)
                     _statusMessage.value = if (!rawJson.isNullOrBlank()) {
                         "Versión ${newOption.code} importada y guardada en el dispositivo."
                     } else {
@@ -787,6 +911,164 @@ class RevelacionViewModel(
         _noteDraft.value = NoteDraft(
             id = repository.generateNoteId(),
             titulo = "Diccionario: ${entry.term}",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        _activeTab.value = AppTab.NOTAS
+    }
+
+    private suspend fun preloadCompareVersions(codes: List<String>) {
+        val available = compareAvailableVersions.value
+        val updated = _loadedCompareMaps.value.toMutableMap()
+        codes.forEach { code ->
+            if (code != BibleJsonRepository.FALLBACK_CODE && !updated.containsKey(code)) {
+                val option = available.firstOrNull { it.code == code }
+                if (option != null) {
+                    updated[code] = bibleJsonRepository.loadVersion(option)
+                }
+            }
+        }
+        _loadedCompareMaps.value = updated
+    }
+
+    fun updateCompareReferenceQuery(query: String) {
+        _compareReferenceQuery.value = query
+        val parsed = BibleCatalog.parseReference(query)
+        if (parsed != null) {
+            _compareBook.value = parsed.book
+            _compareChapter.value = parsed.chapter
+            _compareVerse.value = parsed.verse ?: 1
+        }
+    }
+
+    fun selectCompareQuickReference(reference: String) {
+        _compareReferenceQuery.value = reference
+        val parsed = BibleCatalog.parseReference(reference)
+        if (parsed != null) {
+            _compareBook.value = parsed.book
+            _compareChapter.value = parsed.chapter
+            _compareVerse.value = parsed.verse ?: 1
+        }
+    }
+
+    fun selectCompareBook(book: String) {
+        _compareBook.value = book
+        _compareChapter.value = 1
+        _compareVerse.value = 1
+        _compareReferenceQuery.value = ""
+    }
+
+    fun selectCompareChapter(chapter: Int) {
+        val maxChapters = BibleCatalog.bookSpec(_compareBook.value)?.chapterCount ?: 1
+        _compareChapter.value = chapter.coerceIn(1, maxChapters)
+        _compareVerse.value = 1
+    }
+
+    fun selectCompareVerse(verse: Int) {
+        val maxV = compareMaxVerseInChapter.value
+        _compareVerse.value = verse.coerceIn(1, maxV)
+    }
+
+    fun previousCompareVerse() {
+        val currentVerse = _compareVerse.value
+        if (currentVerse > 1) {
+            _compareVerse.value = currentVerse - 1
+            return
+        }
+        val currentChapter = _compareChapter.value
+        if (currentChapter > 1) {
+            val prevChapter = currentChapter - 1
+            _compareChapter.value = prevChapter
+            val book = _compareBook.value
+            val fallbackMax = _fallbackBibleContent.value[book]?.get(prevChapter)?.keys?.maxOrNull() ?: 1
+            _compareVerse.value = fallbackMax.coerceAtLeast(1)
+        }
+    }
+
+    fun nextCompareVerse() {
+        val currentVerse = _compareVerse.value
+        val maxV = compareMaxVerseInChapter.value
+        if (currentVerse < maxV) {
+            _compareVerse.value = currentVerse + 1
+            return
+        }
+        val book = _compareBook.value
+        val maxChapters = BibleCatalog.bookSpec(book)?.chapterCount ?: 1
+        val currentChapter = _compareChapter.value
+        if (currentChapter < maxChapters) {
+            _compareChapter.value = currentChapter + 1
+            _compareVerse.value = 1
+        }
+    }
+
+    fun toggleCompareVersion(code: String) {
+        val current = _selectedCompareVersionCodes.value
+        if (code in current) {
+            if (current.size <= 2) {
+                _statusMessage.value = "Selecciona al menos 2 traducciones para comparar."
+                return
+            }
+            _selectedCompareVersionCodes.value = current.filterNot { it == code }
+        } else {
+            if (current.size >= 5) {
+                _statusMessage.value = "Puedes comparar hasta 5 traducciones a la vez."
+                return
+            }
+            _selectedCompareVersionCodes.value = current + code
+            viewModelScope.launch {
+                preloadCompareVersions(listOf(code))
+            }
+        }
+    }
+
+    fun setCompareViewMode(mode: CompareViewMode) {
+        _compareViewMode.value = mode
+    }
+
+    fun setHighlightCompareDifferences(enabled: Boolean) {
+        _highlightCompareDifferences.value = enabled
+    }
+
+    fun formatComparisonForCopy(): String {
+        val ref = "${_compareBook.value} ${_compareChapter.value}:${_compareVerse.value}"
+        val items = comparedTranslations.value
+        return buildString {
+            appendLine(ref)
+            appendLine()
+            items.forEach { item ->
+                val lineText = item.text?.let { "«$it»" } ?: "(Sin archivo JSON local para esta versión)"
+                appendLine("${item.version.code}: $lineText")
+            }
+        }.trimEnd()
+    }
+
+    fun startNoteFromComparison() {
+        val book = _compareBook.value
+        val chapter = _compareChapter.value
+        val verse = _compareVerse.value
+        val ref = "$book $chapter:$verse"
+        val items = comparedTranslations.value
+        val strongs = BibleCatalog.strongCodesFor(book, chapter, verse)
+
+        _selectedNoteId.value = null
+        val content = buildString {
+            appendLine("Comparativa bíblica · $ref")
+            appendLine()
+            items.forEach { item ->
+                appendLine("${item.version.code} (${item.version.name}):")
+                appendLine(item.text?.let { "«$it»" } ?: "(Sin archivo JSON local para esta versión)")
+                appendLine()
+            }
+            if (strongs.isNotEmpty()) {
+                appendLine("Códigos Strong asociados: ${strongs.joinToString(", ")}")
+                appendLine()
+            }
+            appendLine("Observaciones y contrastes:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Comparar: $ref",
             contenido = content,
             isEditingExisting = false
         )

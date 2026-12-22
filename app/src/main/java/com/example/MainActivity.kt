@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
@@ -86,6 +87,7 @@ import com.example.data.BibleJsonRepository
 import com.example.data.RevelacionRepository
 import com.example.ui.RevelacionViewModel
 import com.example.ui.screens.BibliaScreen
+import com.example.ui.screens.CompararVersiculoScreen
 import com.example.ui.screens.DiccionarioBiblicoScreen
 import com.example.ui.screens.HermeneuticaScreen
 import com.example.ui.screens.HexegesisScreen
@@ -129,6 +131,7 @@ private val destinations = listOf(
     NavDestination(AppTab.HERMENEUTICA, R.string.nav_hermeneutica, R.string.nav_hermeneutica, Icons.AutoMirrored.Rounded.ManageSearch, "nav_hermeneutica"),
     NavDestination(AppTab.HEXEGESIS, R.string.nav_hexegesis, R.string.nav_hexegesis, Icons.Rounded.FindInPage, "nav_hexegesis"),
     NavDestination(AppTab.DICCIONARIO, R.string.nav_diccionario, R.string.nav_diccionario, Icons.Rounded.AutoStories, "nav_diccionario"),
+    NavDestination(AppTab.COMPARAR_VERSICULO, R.string.nav_comparar_versiculo, R.string.nav_comparar_versiculo, Icons.AutoMirrored.Rounded.CompareArrows, "nav_comparar_versiculo"),
     NavDestination(AppTab.NOTAS, R.string.nav_notas, R.string.nav_notas, Icons.Rounded.EditNote, "nav_notas")
 )
 
@@ -193,6 +196,18 @@ fun RevelacionAppShell() {
     val selectedDictionaryLetter by viewModel.selectedDictionaryLetter.collectAsStateWithLifecycle()
     val availableDictionaryLetters by viewModel.availableDictionaryLetters.collectAsStateWithLifecycle()
     val dictionaryEntries by viewModel.filteredDictionaryEntries.collectAsStateWithLifecycle()
+
+    val compareReferenceQuery by viewModel.compareReferenceQuery.collectAsStateWithLifecycle()
+    val compareBook by viewModel.compareBook.collectAsStateWithLifecycle()
+    val compareChapter by viewModel.compareChapter.collectAsStateWithLifecycle()
+    val compareVerse by viewModel.compareVerse.collectAsStateWithLifecycle()
+    val compareMaxVerse by viewModel.compareMaxVerseInChapter.collectAsStateWithLifecycle()
+    val compareAvailableVersions by viewModel.compareAvailableVersions.collectAsStateWithLifecycle()
+    val selectedCompareVersions by viewModel.selectedCompareVersionCodes.collectAsStateWithLifecycle()
+    val compareViewMode by viewModel.compareViewMode.collectAsStateWithLifecycle()
+    val highlightCompareDifferences by viewModel.highlightCompareDifferences.collectAsStateWithLifecycle()
+    val comparedTranslations by viewModel.comparedTranslations.collectAsStateWithLifecycle()
+    val compareStrongCodes by viewModel.compareStrongCodes.collectAsStateWithLifecycle()
 
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
@@ -423,6 +438,37 @@ fun RevelacionAppShell() {
                             onOpenBibleReference = viewModel::openBibleReferenceFromDictionary,
                             onOpenStrongCode = viewModel::openStrongFromDictionary,
                             onSendToNotes = viewModel::startNoteFromDictionary,
+                            onShowMessage = viewModel::showStatusMessage,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.COMPARAR_VERSICULO -> CompararVersiculoScreen(
+                            referenceQuery = compareReferenceQuery,
+                            selectedBook = compareBook,
+                            selectedChapter = compareChapter,
+                            selectedVerse = compareVerse,
+                            maxVerseInChapter = compareMaxVerse,
+                            availableVersions = compareAvailableVersions,
+                            selectedVersionCodes = selectedCompareVersions,
+                            viewMode = compareViewMode,
+                            highlightDifferences = highlightCompareDifferences,
+                            comparedTranslations = comparedTranslations,
+                            strongCodes = compareStrongCodes,
+                            onReferenceQueryChange = viewModel::updateCompareReferenceQuery,
+                            onSelectQuickReference = viewModel::selectCompareQuickReference,
+                            onSelectBook = viewModel::selectCompareBook,
+                            onSelectChapter = viewModel::selectCompareChapter,
+                            onSelectVerse = viewModel::selectCompareVerse,
+                            onPreviousVerse = viewModel::previousCompareVerse,
+                            onNextVerse = viewModel::nextCompareVerse,
+                            onToggleVersion = viewModel::toggleCompareVersion,
+                            onViewModeChange = viewModel::setCompareViewMode,
+                            onHighlightDifferencesChange = viewModel::setHighlightCompareDifferences,
+                            onInspectJsonFile = viewModel::inspectBibleJsonFile,
+                            onAddVersion = viewModel::addCustomBibleVersion,
+                            onStudyStrongCode = viewModel::openStrongWithCode,
+                            formatComparisonForCopy = viewModel::formatComparisonForCopy,
+                            onSendToNotes = viewModel::startNoteFromComparison,
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )

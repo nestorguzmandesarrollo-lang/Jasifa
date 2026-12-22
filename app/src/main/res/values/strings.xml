@@ -14,8 +14,10 @@
     <string name="nav_hermeneutica">Hermenéutica</string>
     <string name="nav_hexegesis">Hexegesis</string>
     <string name="nav_diccionario">Diccionario Biblico</string>
+    <string name="nav_comparar_versiculo">Comparar Versiculo</string>
     <string name="nav_notas">Notas</string>
     <string name="diccionario_copied_msg">Entrada copiada al portapapeles</string>
+    <string name="comparar_copied_msg">Comparativa copiada al portapapeles</string>
 
     <!-- Auth -->
     <string name="auth_subtitle">Estudio profundo de las Escrituras, raíces hebreas y griegas, Logos y notas personales sincronizadas.</string>

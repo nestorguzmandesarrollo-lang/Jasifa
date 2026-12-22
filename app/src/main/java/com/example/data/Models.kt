@@ -11,6 +11,7 @@ enum class AppTab(val route: String) {
     HERMENEUTICA("hermeneutica"),
     HEXEGESIS("hexegesis"),
     DICCIONARIO("diccionario"),
+    COMPARAR_VERSICULO("comparar_versiculo"),
     NOTAS("notas")
 }
 

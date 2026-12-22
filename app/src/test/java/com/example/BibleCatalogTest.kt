@@ -236,4 +236,27 @@ class BibleCatalogTest {
         assertTrue(letterA.all { com.example.data.BibleDictionaryCatalog.initialLetter(it.term) == 'A' })
         assertTrue(letterA.any { it.term == "Abraham" })
     }
+
+    @Test
+    fun `verse comparison helper detects differing normalized words ignoring accents and punctuation`() {
+        val diff = com.example.data.VerseComparisonHelper.computeDifferingNormalizedWords(
+            listOf(
+                "Porque la palabra de Dios es viva y eficaz,",
+                "Ciertamente la palabra de Dios es viva y poderosa;"
+            )
+        )
+        assertTrue("porque" in diff)
+        assertTrue("eficaz" in diff)
+        assertTrue("ciertamente" in diff)
+        assertTrue("poderosa" in diff)
+        assertFalse("palabra" in diff)
+        assertFalse("dios" in diff)
+        assertFalse("viva" in diff)
+
+        assertTrue(
+            com.example.data.VerseComparisonHelper.computeDifferingNormalizedWords(
+                listOf("Solo una versión cargada")
+            ).isEmpty()
+        )
+    }
 }
