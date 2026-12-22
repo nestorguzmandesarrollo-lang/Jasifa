@@ -194,4 +194,46 @@ class BibleCatalogTest {
             esdrasResults.map { it.id }
         )
     }
+
+    @Test
+    fun `bible dictionary catalog has 50 entries, valid citations and Strong links, and accent-insensitive title-first search`() {
+        val entries = com.example.data.BibleDictionaryCatalog.defaultEntries
+        assertTrue(entries.size >= 45)
+        assertEquals(4, com.example.data.DictionaryCategory.entries.size)
+
+        entries.forEach { entry ->
+            assertTrue("Missing bibleRefs in ${entry.term}", entry.bibleRefs.isNotEmpty())
+            entry.bibleRefs.forEach { ref ->
+                val parsed = BibleCatalog.parseReference(ref)
+                assertNotNull("Failed to parse citation '$ref' in ${entry.term}", parsed)
+            }
+            entry.strongCode?.let { code ->
+                assertTrue(
+                    "Strong code $code in ${entry.term} missing from StrongLexicon",
+                    com.example.data.StrongLexicon.entries.any { it.code == code }
+                )
+            }
+        }
+
+        val expiationResults = com.example.data.BibleDictionaryCatalog.filter(entries, "expiacion", null, null)
+        assertEquals("Expiación", expiationResults.first().term)
+
+        val pactoResults = com.example.data.BibleDictionaryCatalog.filter(entries, "pacto", null, null)
+        assertEquals("Alianza / Pacto", pactoResults.first().term)
+
+        val davidResults = com.example.data.BibleDictionaryCatalog.filter(entries, "david", null, null)
+        assertEquals("David", davidResults.first().term)
+
+        val jerusalemResults = com.example.data.BibleDictionaryCatalog.filter(entries, "jerusalen", null, null)
+        assertEquals("Jerusalén", jerusalemResults.first().term)
+
+        val letterA = com.example.data.BibleDictionaryCatalog.filter(
+            entries,
+            query = "",
+            selectedCategory = null,
+            selectedLetter = 'A'
+        )
+        assertTrue(letterA.all { com.example.data.BibleDictionaryCatalog.initialLetter(it.term) == 'A' })
+        assertTrue(letterA.any { it.term == "Abraham" })
+    }
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Language
@@ -80,10 +81,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AppTab
+import com.example.data.BibleDictionaryRepository
 import com.example.data.BibleJsonRepository
 import com.example.data.RevelacionRepository
 import com.example.ui.RevelacionViewModel
 import com.example.ui.screens.BibliaScreen
+import com.example.ui.screens.DiccionarioBiblicoScreen
 import com.example.ui.screens.HermeneuticaScreen
 import com.example.ui.screens.HexegesisScreen
 import com.example.ui.screens.LogosScreen
@@ -125,6 +128,7 @@ private val destinations = listOf(
     NavDestination(AppTab.TEOLOGIA, R.string.nav_teologia_short, R.string.nav_teologia, Icons.Rounded.AccountBalance, "nav_teologia"),
     NavDestination(AppTab.HERMENEUTICA, R.string.nav_hermeneutica, R.string.nav_hermeneutica, Icons.AutoMirrored.Rounded.ManageSearch, "nav_hermeneutica"),
     NavDestination(AppTab.HEXEGESIS, R.string.nav_hexegesis, R.string.nav_hexegesis, Icons.Rounded.FindInPage, "nav_hexegesis"),
+    NavDestination(AppTab.DICCIONARIO, R.string.nav_diccionario, R.string.nav_diccionario, Icons.Rounded.AutoStories, "nav_diccionario"),
     NavDestination(AppTab.NOTAS, R.string.nav_notas, R.string.nav_notas, Icons.Rounded.EditNote, "nav_notas")
 )
 
@@ -141,7 +145,8 @@ fun RevelacionAppShell() {
                 val db = FirebaseFirestore.getInstance(databaseId)
                 RevelacionViewModel(
                     repository = RevelacionRepository(db),
-                    bibleJsonRepository = BibleJsonRepository(app.applicationContext)
+                    bibleJsonRepository = BibleJsonRepository(app.applicationContext),
+                    dictionaryRepository = BibleDictionaryRepository(app.applicationContext)
                 )
             }
         }
@@ -182,6 +187,12 @@ fun RevelacionAppShell() {
     val hexegesisQuery by viewModel.hexegesisQuery.collectAsStateWithLifecycle()
     val selectedHexegesisStepId by viewModel.selectedHexegesisStepId.collectAsStateWithLifecycle()
     val hexegesisSteps by viewModel.filteredHexegesisSteps.collectAsStateWithLifecycle()
+
+    val dictionaryQuery by viewModel.dictionaryQuery.collectAsStateWithLifecycle()
+    val selectedDictionaryCategory by viewModel.selectedDictionaryCategory.collectAsStateWithLifecycle()
+    val selectedDictionaryLetter by viewModel.selectedDictionaryLetter.collectAsStateWithLifecycle()
+    val availableDictionaryLetters by viewModel.availableDictionaryLetters.collectAsStateWithLifecycle()
+    val dictionaryEntries by viewModel.filteredDictionaryEntries.collectAsStateWithLifecycle()
 
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
@@ -397,6 +408,22 @@ fun RevelacionAppShell() {
                             onOpenBibleReference = viewModel::openBibleReferenceFromHexegesis,
                             onOpenStrong = viewModel::openStrongFromHexegesis,
                             onSaveToNotes = viewModel::startNoteFromHexegesis,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.DICCIONARIO -> DiccionarioBiblicoScreen(
+                            query = dictionaryQuery,
+                            selectedCategory = selectedDictionaryCategory,
+                            selectedLetter = selectedDictionaryLetter,
+                            availableLetters = availableDictionaryLetters,
+                            entries = dictionaryEntries,
+                            onQueryChange = viewModel::updateDictionaryQuery,
+                            onSelectCategory = viewModel::selectDictionaryCategory,
+                            onSelectLetter = viewModel::selectDictionaryLetter,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromDictionary,
+                            onOpenStrongCode = viewModel::openStrongFromDictionary,
+                            onSendToNotes = viewModel::startNoteFromDictionary,
+                            onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
 

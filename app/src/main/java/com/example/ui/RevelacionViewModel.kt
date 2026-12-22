@@ -7,10 +7,14 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppTab
 import com.example.data.BibleBookTextMap
 import com.example.data.BibleCatalog
+import com.example.data.BibleDictionaryCatalog
+import com.example.data.BibleDictionaryEntry
+import com.example.data.BibleDictionaryRepository
 import com.example.data.BibleJsonPreview
 import com.example.data.BibleJsonRepository
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
+import com.example.data.DictionaryCategory
 import com.example.data.HermeneuticsCatalog
 import com.example.data.HermeneuticsSection
 import com.example.data.HexegesisCatalog
@@ -62,7 +66,8 @@ private data class BibleTextSources(
 
 class RevelacionViewModel(
     private val repository: RevelacionRepository,
-    private val bibleJsonRepository: BibleJsonRepository
+    private val bibleJsonRepository: BibleJsonRepository,
+    private val dictionaryRepository: BibleDictionaryRepository? = null
 ) : ViewModel() {
 
     private val _activeTab = MutableStateFlow(AppTab.BIBLIA)
@@ -327,6 +332,50 @@ class RevelacionViewModel(
         initialValue = HexegesisCatalog.steps
     )
 
+    // --- DICCIONARIO BIBLICO STATE ---
+    private val _allDictionaryEntries = MutableStateFlow(
+        BibleDictionaryCatalog.defaultEntries.sortedBy { BibleDictionaryCatalog.normalizeForSearch(it.term) }
+    )
+    private val _dictionaryQuery = MutableStateFlow("")
+    val dictionaryQuery: StateFlow<String> = _dictionaryQuery.asStateFlow()
+
+    private val _selectedDictionaryCategory = MutableStateFlow<DictionaryCategory?>(null)
+    val selectedDictionaryCategory: StateFlow<DictionaryCategory?> = _selectedDictionaryCategory.asStateFlow()
+
+    private val _selectedDictionaryLetter = MutableStateFlow<Char?>(null)
+    val selectedDictionaryLetter: StateFlow<Char?> = _selectedDictionaryLetter.asStateFlow()
+
+    val availableDictionaryLetters: StateFlow<Set<Char>> = combine(
+        _allDictionaryEntries,
+        _selectedDictionaryCategory
+    ) { entries, category ->
+        entries
+            .filter { category == null || it.category == category }
+            .mapNotNull { BibleDictionaryCatalog.initialLetter(it.term) }
+            .toSet()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = BibleDictionaryCatalog.defaultEntries
+            .mapNotNull { BibleDictionaryCatalog.initialLetter(it.term) }
+            .toSet()
+    )
+
+    val filteredDictionaryEntries: StateFlow<List<BibleDictionaryEntry>> = combine(
+        _allDictionaryEntries,
+        _dictionaryQuery,
+        _selectedDictionaryCategory,
+        _selectedDictionaryLetter
+    ) { entries, query, category, letter ->
+        BibleDictionaryCatalog.filter(entries, query, category, letter)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = BibleDictionaryCatalog.defaultEntries.sortedBy {
+            BibleDictionaryCatalog.normalizeForSearch(it.term)
+        }
+    )
+
     // --- NOTAS STATE ---
     private val _notesRetryTrigger = MutableStateFlow(0)
 
@@ -364,6 +413,11 @@ class RevelacionViewModel(
                 _bibleDownloadState.value = BibleDownloadState.Ready
             } else {
                 startFullBibleDownload()
+            }
+        }
+        dictionaryRepository?.let { dictRepo ->
+            viewModelScope.launch {
+                _allDictionaryEntries.value = dictRepo.loadEntries()
             }
         }
     }
@@ -683,6 +737,56 @@ class RevelacionViewModel(
         _noteDraft.value = NoteDraft(
             id = repository.generateNoteId(),
             titulo = "Hexegesis: ${step.title}",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        _activeTab.value = AppTab.NOTAS
+    }
+
+    fun updateDictionaryQuery(query: String) {
+        _dictionaryQuery.value = query
+    }
+
+    fun selectDictionaryCategory(category: DictionaryCategory?) {
+        _selectedDictionaryCategory.value = category
+    }
+
+    fun selectDictionaryLetter(letter: Char?) {
+        _selectedDictionaryLetter.value = letter
+    }
+
+    fun openBibleReferenceFromDictionary(reference: String) {
+        openBibleReferenceFromTheology(reference)
+    }
+
+    fun openStrongFromDictionary(code: String) {
+        openStrongWithCode(code)
+    }
+
+    fun startNoteFromDictionary(entry: BibleDictionaryEntry) {
+        _selectedNoteId.value = null
+        val content = buildString {
+            appendLine("${entry.term} (${entry.category.label})")
+            if (entry.etymology.isNotBlank()) {
+                appendLine("Etimología: ${entry.etymology}")
+            }
+            if (!entry.strongCode.isNullOrBlank()) {
+                appendLine("Código Strong: ${entry.strongCode}")
+            }
+            appendLine()
+            appendLine("Definición:")
+            appendLine(entry.definition)
+            if (entry.bibleRefs.isNotEmpty()) {
+                appendLine()
+                appendLine("Citas bíblicas: ${entry.bibleRefs.joinToString(", ")}")
+            }
+            appendLine()
+            appendLine("Notas personales:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Diccionario: ${entry.term}",
             contenido = content,
             isEditingExisting = false
         )
