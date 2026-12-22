@@ -4,6 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -14,6 +22,22 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 typealias BibleBookTextMap = Map<String, Map<Int, Map<Int, String>>>
+
+data class PrecomputedVerseEntry(
+    val book: String,
+    val chapter: Int,
+    val verse: Int,
+    val text: String,
+    val normalizedText: String,
+    val normalizedRef: String,
+    val strongCodes: List<String>,
+    val sortKey: Int
+)
+
+private class VersionSearchSnapshot(
+    val sourceMap: BibleBookTextMap,
+    val entries: List<PrecomputedVerseEntry>
+)
 
 data class BibleJsonPreview(
     val suggestedCode: String,
@@ -27,7 +51,12 @@ data class BibleJsonPreview(
 class BibleJsonRepository(
     private val context: Context
 ) {
+    private val localDb = BibleLocalDatabase(context)
+    private val indexMutex = Mutex()
     private val cache = ConcurrentHashMap<String, BibleBookTextMap>()
+    private val searchIndexCache = ConcurrentHashMap<String, VersionSearchSnapshot>()
+    private val _indexedVersions = MutableStateFlow<Map<String, BibleBookTextMap>>(emptyMap())
+    val indexedVersions: StateFlow<Map<String, BibleBookTextMap>> = _indexedVersions.asStateFlow()
 
     private val bibliaDir: File by lazy {
         File(context.filesDir, "biblia").apply { mkdirs() }
@@ -45,12 +74,86 @@ class BibleJsonRepository(
         fallbackFile.exists() && fallbackFile.length() > 10_000L
 
     /**
+     * Indexa automáticamente en SQLite en el primer arranque todas las traducciones
+     * empaquetadas (incluyendo RVR1909 completo con 66 libros / 31.102 versículos) y
+     * cualquier archivo JSON local del usuario, unificando la fuente de datos para
+     * "Biblia", "Comparar Versiculo" y vistas previas.
+     */
+    suspend fun initializeUnifiedIndex(versions: List<BibleVersionOption>) = withContext(Dispatchers.IO) {
+        indexMutex.withLock {
+            val seededCounts = localDb.getSeededVerseCounts()
+            var anySeeded = false
+
+            if ((seededCounts[FALLBACK_CODE] ?: 0) < 30_000) {
+                val rvrOption = BibleVersionOption(
+                    code = FALLBACK_CODE,
+                    name = "Reina-Valera 1909",
+                    description = "Texto bíblico completo offline.",
+                    assetFileName = FALLBACK_FILE_NAME
+                )
+                val parsedRvr = readAndParseOption(rvrOption)
+                if (parsedRvr.isNotEmpty()) {
+                    localDb.replaceVersionBooks(FALLBACK_CODE, rvrOption.name, parsedRvr)
+                    anySeeded = true
+                }
+            }
+
+            versions.forEach { option ->
+                val currentCount = seededCounts[option.code] ?: 0
+                val threshold = if (option.code == FALLBACK_CODE) 30_000 else 1
+                if (currentCount < threshold) {
+                    val parsed = readAndParseOption(option)
+                    if (parsed.isNotEmpty()) {
+                        localDb.replaceVersionBooks(option.code, option.name, parsed)
+                        anySeeded = true
+                    }
+                }
+            }
+
+            if (anySeeded || _indexedVersions.value.isEmpty()) {
+                val allFromDb = localDb.loadAllVersions().toMutableMap()
+                versions.forEach { option ->
+                    if (!allFromDb.containsKey(option.code)) {
+                        allFromDb[option.code] = cache[option.code] ?: emptyMap()
+                    }
+                }
+                allFromDb.forEach { (code, map) ->
+                    cache[code] = map
+                }
+                _indexedVersions.value = allFromDb.toMap()
+                allFromDb[FALLBACK_CODE]?.takeIf { it.isNotEmpty() }?.let { rvrMap ->
+                    getOrBuildSearchIndex(FALLBACK_CODE, rvrMap)
+                }
+            } else {
+                // Asegurar que las claves de versiones solicitadas existan en el mapa unificado
+                val missingKeys = versions.map { it.code }.filterNot { _indexedVersions.value.containsKey(it) }
+                if (missingKeys.isNotEmpty()) {
+                    _indexedVersions.update { current ->
+                        val next = current.toMutableMap()
+                        missingKeys.forEach { code ->
+                            next[code] = cache[code] ?: emptyMap()
+                        }
+                        next
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Prioridad de respaldo sin depender de red:
-     * 1) context.filesDir/biblia/rvr1909.json
-     * 2) app/src/main/assets/biblia/rvr1909.json empaquetado en el APK
+     * 1) Caché / SQLite ya indexado
+     * 2) context.filesDir/biblia/rvr1909.json
+     * 3) app/src/main/assets/biblia/rvr1909.json empaquetado en el APK
      */
     suspend fun loadFallbackRvr1909(): BibleBookTextMap = withContext(Dispatchers.IO) {
-        cache[FALLBACK_CODE]?.let { return@withContext it }
+        cache[FALLBACK_CODE]?.takeIf { it.size >= 60 }?.let { return@withContext it }
+
+        val fromDb = runCatching { localDb.loadVersionMap(FALLBACK_CODE) }.getOrDefault(emptyMap())
+        if (fromDb.size >= 60) {
+            publishVersionMap(FALLBACK_CODE, fromDb)
+            return@withContext fromDb
+        }
 
         if (hasFallbackDownloaded()) {
             val rawLocal = runCatching { fallbackFile.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
@@ -58,7 +161,8 @@ class BibleJsonRepository(
                 runCatching { parseBibleJson(rawLocal).books }.getOrNull().orEmpty()
             } else emptyMap()
             if (parsedLocal.isNotEmpty()) {
-                cache[FALLBACK_CODE] = parsedLocal
+                localDb.replaceVersionBooks(FALLBACK_CODE, "Reina-Valera 1909", parsedLocal)
+                publishVersionMap(FALLBACK_CODE, parsedLocal)
                 return@withContext parsedLocal
             }
         }
@@ -79,7 +183,8 @@ class BibleJsonRepository(
                     emptyMap()
                 }
             if (parsedAsset.isNotEmpty()) {
-                cache[FALLBACK_CODE] = parsedAsset
+                localDb.replaceVersionBooks(FALLBACK_CODE, "Reina-Valera 1909", parsedAsset)
+                publishVersionMap(FALLBACK_CODE, parsedAsset)
                 return@withContext parsedAsset
             }
         }
@@ -107,7 +212,8 @@ class BibleJsonRepository(
                 val books = attempt.getOrNull()
                 if (books != null && books.size >= 60) {
                     onProgress(1f)
-                    cache[FALLBACK_CODE] = books
+                    localDb.replaceVersionBooks(FALLBACK_CODE, "Reina-Valera 1909", books)
+                    publishVersionMap(FALLBACK_CODE, books)
                     return@runCatching books
                 } else {
                     val err = attempt.exceptionOrNull()
@@ -176,40 +282,241 @@ class BibleJsonRepository(
 
     suspend fun loadVersion(version: BibleVersionOption): BibleBookTextMap =
         withContext(Dispatchers.IO) {
-            cache[version.code]?.let { return@withContext it }
+            cache[version.code]?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
 
-            // Prioridad: archivo importado por el usuario en context.filesDir/biblia/<codigo>.json
-            val userLocalFile = version.localJsonFileName?.let { File(bibliaDir, it) }
-                ?.takeIf { it.exists() }
-                ?: File(bibliaDir, "${sanitizeCode(version.code)}.json").takeIf { it.exists() }
-
-            val rawJson = when {
-                userLocalFile != null -> userLocalFile.readText(Charsets.UTF_8)
-                !version.assetFileName.isNullOrBlank() -> {
-                    runCatching {
-                        context.assets.open("biblia/${version.assetFileName}")
-                            .bufferedReader(Charsets.UTF_8)
-                            .use { it.readText() }
-                    }.getOrElse { e ->
-                        Log.w(TAG, "No se pudo abrir asset biblia/${version.assetFileName}", e)
-                        ""
-                    }
-                }
-                else -> ""
+            val fromDb = runCatching { localDb.loadVersionMap(version.code) }.getOrDefault(emptyMap())
+            if (fromDb.isNotEmpty()) {
+                publishVersionMap(version.code, fromDb)
+                return@withContext fromDb
             }
 
-            if (rawJson.isBlank()) {
-                return@withContext emptyMap()
+            val parsed = readAndParseOption(version)
+            if (parsed.isNotEmpty()) {
+                localDb.replaceVersionBooks(version.code, version.name, parsed)
             }
-
-            val parsed = runCatching { parseBibleJson(rawJson).books }
-                .getOrElse { e ->
-                    Log.w(TAG, "Error al parsear JSON bíblico de ${version.code}", e)
-                    emptyMap()
-                }
-            cache[version.code] = parsed
+            publishVersionMap(version.code, parsed)
             parsed
         }
+
+    suspend fun syncChapterFromRemote(
+        version: BibleVersionOption,
+        book: String,
+        chapter: Int,
+        provider: BibleRemoteChapterProvider
+    ): Boolean = withContext(Dispatchers.IO) {
+        val canonicalBook = BibleCatalog.normalizeBookName(book) ?: return@withContext false
+        val bookNumber = BibleCatalog.bookNumber(canonicalBook) ?: return@withContext false
+        if (chapter <= 0) return@withContext false
+
+        val existingChapter = _indexedVersions.value[version.code]?.get(canonicalBook)?.get(chapter)
+        if (!existingChapter.isNullOrEmpty()) return@withContext true
+
+        val fetchedVerses = provider.fetchChapter(version.code, canonicalBook, chapter)
+        if (fetchedVerses.isEmpty()) return@withContext false
+
+        localDb.saveChapterVerses(
+            versionCode = version.code,
+            versionName = version.name,
+            bookNumber = bookNumber,
+            chapter = chapter,
+            verses = fetchedVerses
+        )
+
+        indexMutex.withLock {
+            val currentMap = cache[version.code] ?: _indexedVersions.value[version.code] ?: emptyMap()
+            val merged = mergeChapterIntoMap(currentMap, canonicalBook, chapter, fetchedVerses)
+            publishVersionMap(version.code, merged)
+        }
+        true
+    }
+
+    fun lookupVerse(
+        indexedMaps: Map<String, BibleBookTextMap>,
+        versionCode: String,
+        book: String,
+        chapter: Int,
+        verse: Int
+    ): String? {
+        val versionMap = indexedMaps[versionCode] ?: return null
+        val canonicalBook = BibleCatalog.normalizeBookName(book) ?: book
+        return (versionMap[canonicalBook]?.get(chapter)?.get(verse)
+            ?: versionMap[book]?.get(chapter)?.get(verse))
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun registerExternalVersionMap(versionCode: String, textMap: BibleBookTextMap) {
+        if (textMap.isEmpty()) return
+        publishVersionMap(versionCode, textMap)
+    }
+
+    private fun readAndParseOption(version: BibleVersionOption): BibleBookTextMap {
+        val userLocalFile = version.localJsonFileName?.let { File(bibliaDir, it) }
+            ?.takeIf { it.exists() }
+            ?: File(bibliaDir, "${sanitizeCode(version.code)}.json").takeIf { it.exists() }
+
+        val rawJson = when {
+            userLocalFile != null -> runCatching { userLocalFile.readText(Charsets.UTF_8) }.getOrDefault("")
+            !version.assetFileName.isNullOrBlank() -> {
+                runCatching {
+                    context.assets.open("biblia/${version.assetFileName}")
+                        .bufferedReader(Charsets.UTF_8)
+                        .use { it.readText() }
+                }.getOrElse { e ->
+                    Log.w(TAG, "No se pudo abrir asset biblia/${version.assetFileName}", e)
+                    ""
+                }
+            }
+            else -> ""
+        }
+
+        if (rawJson.isBlank()) return emptyMap()
+        return runCatching { parseBibleJson(rawJson).books }
+            .getOrElse { e ->
+                Log.w(TAG, "Error al parsear JSON bíblico de ${version.code}", e)
+                emptyMap()
+            }
+    }
+
+    suspend fun searchVerses(
+        activeVersionCode: String,
+        activeMap: BibleBookTextMap,
+        fallbackMap: BibleBookTextMap,
+        rawQuery: String
+    ): List<BibleVerse> = withContext(Dispatchers.Default) {
+        val normQuery = SearchTextUtils.normalizeForSearch(rawQuery)
+        if (normQuery.isEmpty()) return@withContext emptyList()
+
+        val activeEntries = if (activeMap.isNotEmpty()) {
+            getOrBuildSearchIndex(activeVersionCode, activeMap)
+        } else {
+            emptyList()
+        }
+        val fallbackEntries = if (activeVersionCode != FALLBACK_CODE && fallbackMap.isNotEmpty()) {
+            getOrBuildSearchIndex(FALLBACK_CODE, fallbackMap)
+        } else {
+            emptyList()
+        }
+
+        val matches = ArrayList<Pair<Int, BibleVerse>>()
+        var counter = 0
+
+        if (activeEntries.isNotEmpty()) {
+            for (i in activeEntries.indices) {
+                if ((counter++ and 0xFF) == 0) currentCoroutineContext().ensureActive()
+                val item = activeEntries[i]
+                if (item.normalizedText.contains(normQuery) || item.normalizedRef.contains(normQuery)) {
+                    matches.add(
+                        item.sortKey to BibleVerse(
+                            book = item.book,
+                            chapter = item.chapter,
+                            verse = item.verse,
+                            textByVersion = mapOf(activeVersionCode to item.text),
+                            strongCodes = item.strongCodes
+                        )
+                    )
+                }
+            }
+        }
+
+        if (fallbackEntries.isNotEmpty() && activeMap.size < BibleCatalog.allBooks.size) {
+            for (i in fallbackEntries.indices) {
+                if ((counter++ and 0xFF) == 0) currentCoroutineContext().ensureActive()
+                val item = fallbackEntries[i]
+                val coveredByActive = !activeMap[item.book]?.get(item.chapter).isNullOrEmpty()
+                if (coveredByActive) continue
+                if (item.normalizedText.contains(normQuery) || item.normalizedRef.contains(normQuery)) {
+                    matches.add(
+                        item.sortKey to BibleVerse(
+                            book = item.book,
+                            chapter = item.chapter,
+                            verse = item.verse,
+                            textByVersion = mapOf(FALLBACK_CODE to item.text),
+                            strongCodes = item.strongCodes
+                        )
+                    )
+                }
+            }
+        }
+
+        if (activeEntries.isNotEmpty() && fallbackEntries.isNotEmpty() && matches.size > 1) {
+            matches.sortBy { it.first }
+        }
+        matches.map { it.second }
+    }
+
+    private fun getOrBuildSearchIndex(
+        versionCode: String,
+        map: BibleBookTextMap
+    ): List<PrecomputedVerseEntry> {
+        val existing = searchIndexCache[versionCode]
+        if (existing != null && existing.sourceMap === map) {
+            return existing.entries
+        }
+        val built = buildSearchIndex(map)
+        searchIndexCache[versionCode] = VersionSearchSnapshot(map, built)
+        return built
+    }
+
+    private fun buildSearchIndex(map: BibleBookTextMap): List<PrecomputedVerseEntry> {
+        if (map.isEmpty()) return emptyList()
+        val result = ArrayList<PrecomputedVerseEntry>(31_102)
+        BibleCatalog.allBooks.forEachIndexed { bookIdx, spec ->
+            val bName = spec.name
+            val bookChapters = map[bName] ?: return@forEachIndexed
+            val normBookName = SearchTextUtils.normalizeForSearch(bName)
+            val chapterNums = bookChapters.keys.sorted()
+            for (chNum in chapterNums) {
+                val versesMap = bookChapters[chNum] ?: continue
+                val verseNums = versesMap.keys.sorted()
+                for (vNum in verseNums) {
+                    val text = versesMap[vNum] ?: continue
+                    result.add(
+                        PrecomputedVerseEntry(
+                            book = bName,
+                            chapter = chNum,
+                            verse = vNum,
+                            text = text,
+                            normalizedText = SearchTextUtils.normalizeForSearch(text),
+                            normalizedRef = "$normBookName $chNum:$vNum",
+                            strongCodes = BibleCatalog.strongCodesFor(bName, chNum, vNum),
+                            sortKey = bookIdx * 1_000_000 + chNum * 1_000 + vNum
+                        )
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private fun publishVersionMap(code: String, map: BibleBookTextMap) {
+        cache[code] = map
+        searchIndexCache.remove(code)
+        _indexedVersions.update { it + (code to map) }
+    }
+
+    private fun mergeChapterIntoMap(
+        existing: BibleBookTextMap,
+        canonicalBook: String,
+        chapter: Int,
+        verses: Map<Int, String>
+    ): BibleBookTextMap {
+        val mutableBooks = linkedMapOf<String, MutableMap<Int, MutableMap<Int, String>>>()
+        existing.forEach { (bookKey, chapters) ->
+            val chCopy = sortedMapOf<Int, MutableMap<Int, String>>()
+            chapters.forEach { (chNum, vMap) ->
+                chCopy[chNum] = vMap.toSortedMap()
+            }
+            mutableBooks[bookKey] = chCopy
+        }
+        val targetChapters = mutableBooks.getOrPut(canonicalBook) { sortedMapOf() }
+        val targetVerses = targetChapters.getOrPut(chapter) { sortedMapOf() }
+        verses.forEach { (vNum, text) ->
+            if (vNum > 0 && text.isNotBlank()) {
+                targetVerses[vNum] = text
+            }
+        }
+        return mutableBooks
+    }
 
     suspend fun inspectJsonUri(uri: Uri): Result<BibleJsonPreview> = withContext(Dispatchers.IO) {
         runCatching {
@@ -290,7 +597,8 @@ class BibleJsonRepository(
                 }
                 savedFileName = "${sanitizeCode(cleanCode)}.json"
                 File(bibliaDir, savedFileName).writeText(cleanJson, Charsets.UTF_8)
-                cache[cleanCode] = parsed.books
+                localDb.replaceVersionBooks(cleanCode, cleanName, parsed.books)
+                publishVersionMap(cleanCode, parsed.books)
                 verseSummary = " (${parsed.books.size} libros, ${parsed.verseCount} versículos)"
             }
 
@@ -317,7 +625,9 @@ class BibleJsonRepository(
         target?.localJsonFileName?.let { fileName ->
             File(bibliaDir, fileName).delete()
         }
+        localDb.deleteVersion(code)
         cache.remove(code)
+        _indexedVersions.update { it - code }
         persistCustomIndex(current.filterNot { it.customId == customId })
     }
 

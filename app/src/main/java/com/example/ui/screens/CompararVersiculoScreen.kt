@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,38 +29,47 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewColumn
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,15 +83,20 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.BibleBookSpec
 import com.example.data.BibleCatalog
 import com.example.data.BibleJsonPreview
 import com.example.data.BibleVersionOption
 import com.example.data.CompareViewMode
 import com.example.data.ComparedVerseTranslation
+import com.example.data.SearchTextUtils
+import com.example.data.Testament
 import com.example.data.VerseComparisonHelper
+import com.example.ui.components.CompactGoldPillChip
 
 private val CmpNightBg = Color(0xFF0A111A)
 private val CmpCardBg = Color(0xFF131E2C)
@@ -97,8 +112,6 @@ private val quickCompareRefs = listOf(
     "Romanos 8:28"
 )
 
-private val tokenWordRegex = Regex("[\\p{L}\\p{N}]+")
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CompararVersiculoScreen(
@@ -107,8 +120,11 @@ fun CompararVersiculoScreen(
     selectedChapter: Int,
     selectedVerse: Int,
     maxVerseInChapter: Int,
+    canGoPreviousVerse: Boolean,
+    canGoNextVerse: Boolean,
     availableVersions: List<BibleVersionOption>,
     selectedVersionCodes: List<String>,
+    loadedVerseCountsByVersion: Map<String, Int>,
     viewMode: CompareViewMode,
     highlightDifferences: Boolean,
     comparedTranslations: List<ComparedVerseTranslation>,
@@ -125,7 +141,10 @@ fun CompararVersiculoScreen(
     onHighlightDifferencesChange: (Boolean) -> Unit,
     onInspectJsonFile: (Uri, (Result<BibleJsonPreview>) -> Unit) -> Unit,
     onAddVersion: (code: String, name: String, description: String, rawJson: String?) -> Unit,
+    onDeleteCustomVersion: (customId: String, code: String) -> Unit,
     onStudyStrongCode: (String) -> Unit,
+    formatSingleTranslationForCopy: (ComparedVerseTranslation) -> String,
+    onSendSingleTranslationToNotes: (ComparedVerseTranslation) -> Unit,
     formatComparisonForCopy: () -> String,
     onSendToNotes: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -135,10 +154,11 @@ fun CompararVersiculoScreen(
     val clipboard = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.comparar_copied_msg)
 
-    var showBookDialog by remember { mutableStateOf(false) }
-    var showChapterDialog by remember { mutableStateOf(false) }
-    var showVerseDialog by remember { mutableStateOf(false) }
-    var importTargetVersion by remember { mutableStateOf<BibleVersionOption?>(null) }
+    var showBookSheet by remember { mutableStateOf(false) }
+    var showChapterSheet by remember { mutableStateOf(false) }
+    var showVerseSheet by remember { mutableStateOf(false) }
+    var showManageVersionsSheet by remember { mutableStateOf(false) }
+    var showImportJsonDialog by remember { mutableStateOf(false) }
 
     val totalChapters = remember(selectedBook) {
         BibleCatalog.bookSpec(selectedBook)?.chapterCount ?: 1
@@ -154,15 +174,20 @@ fun CompararVersiculoScreen(
         }
     }
 
+    val parallelRows = remember(comparedTranslations) {
+        comparedTranslations.chunked(2)
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Encabezado con título exacto "Comparar Versiculo"
-        item {
+        item(contentType = "comparar_header") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CmpCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.45f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -197,7 +222,7 @@ fun CompararVersiculoScreen(
                             modifier = Modifier.testTag("comparar_header_title")
                         )
                         Text(
-                            text = "Contrasta un mismo pasaje entre distintas traducciones bíblicas",
+                            text = "Navegación completa por los 66 libros y comparación instantánea",
                             style = MaterialTheme.typography.labelMedium,
                             color = CmpGoldDeep
                         )
@@ -206,10 +231,11 @@ fun CompararVersiculoScreen(
             }
         }
 
-        // 2. Selector rápido de referencia + Libro / Capítulo / Versículo + < Anterior / Siguiente >
-        item {
+        // 2. Buscador de referencia + Accesos rápidos + Selectores BottomSheet (Libro, Cap. X/Y, Ver. X/Y) + Anterior/Siguiente
+        item(contentType = "comparar_nav") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CmpCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -237,7 +263,10 @@ fun CompararVersiculoScreen(
                         },
                         trailingIcon = {
                             if (referenceQuery.isNotEmpty()) {
-                                IconButton(onClick = { onReferenceQueryChange("") }) {
+                                IconButton(
+                                    onClick = { onReferenceQueryChange("") },
+                                    modifier = Modifier.testTag("comparar_clear_ref")
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Limpiar referencia",
@@ -261,89 +290,105 @@ fun CompararVersiculoScreen(
                             .testTag("comparar_ref_input")
                     )
 
-                    // Citas rápidas sugeridas
+                    // Accesos rápidos opcionales
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(quickCompareRefs, key = { it }) { quickRef ->
+                        items(
+                            items = quickCompareRefs,
+                            key = { it },
+                            contentType = { "quick_ref" }
+                        ) { quickRef ->
                             val isActive = "$selectedBook $selectedChapter:$selectedVerse" == quickRef
-                            AssistChip(
+                            CompactGoldPillChip(
+                                label = quickRef,
                                 onClick = { onSelectQuickReference(quickRef) },
-                                label = {
-                                    Text(
-                                        text = quickRef,
-                                        color = if (isActive) CmpNightBg else CmpGold,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = if (isActive) CmpGold else CmpNightBg
-                                ),
-                                border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.55f))
+                                containerColor = if (isActive) CmpGold else CmpNightBg,
+                                contentColor = if (isActive) CmpNightBg else CmpGold,
+                                borderColor = CmpGold.copy(alpha = 0.55f),
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
 
-                    // Selectores en cascada: Libro (66), Capítulo, Versículo
+                    // Selectores modales (BottomSheet): Libro, Cap. X/Y, Ver. X/Y
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { showBookDialog = true },
-                            border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.65f)),
+                            onClick = { showBookSheet = true },
+                            border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.7f)),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = CmpNightBg,
                                 contentColor = CmpGold
                             ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                             modifier = Modifier
-                                .weight(1.4f)
+                                .weight(1.35f)
                                 .testTag("comparar_select_book")
                         ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = selectedBook,
+                                text = "Libro: $selectedBook",
                                 maxLines = 1,
-                                fontWeight = FontWeight.Bold
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Elegir libro",
+                                modifier = Modifier.size(16.dp)
                             )
                         }
 
                         OutlinedButton(
-                            onClick = { showChapterDialog = true },
-                            border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.6f)),
+                            onClick = { showChapterSheet = true },
+                            border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.65f)),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = CmpNightBg,
                                 contentColor = CmpTextPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier
-                                .weight(0.9f)
+                                .weight(0.85f)
                                 .testTag("comparar_select_chapter")
                         ) {
                             Text(
                                 text = "Cap. $selectedChapter/$totalChapters",
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
 
                         OutlinedButton(
-                            onClick = { showVerseDialog = true },
-                            border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.6f)),
+                            onClick = { showVerseSheet = true },
+                            border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.65f)),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = CmpNightBg,
                                 contentColor = CmpTextPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier
-                                .weight(0.9f)
+                                .weight(0.85f)
                                 .testTag("comparar_select_verse")
                         ) {
                             Text(
                                 text = "Ver. $selectedVerse/$maxVerseInChapter",
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
 
-                    // < Anterior y Siguiente >
+                    // < Anterior y Siguiente > (navegación continua por toda la Biblia)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -351,7 +396,7 @@ fun CompararVersiculoScreen(
                     ) {
                         OutlinedButton(
                             onClick = onPreviousVerse,
-                            enabled = selectedVerse > 1 || selectedChapter > 1,
+                            enabled = canGoPreviousVerse,
                             border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.55f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = CmpGold),
                             modifier = Modifier.testTag("comparar_prev_verse")
@@ -375,13 +420,15 @@ fun CompararVersiculoScreen(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = CmpGold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .testTag("comparar_active_ref_badge")
                             )
                         }
 
                         OutlinedButton(
                             onClick = onNextVerse,
-                            enabled = selectedVerse < maxVerseInChapter || selectedChapter < totalChapters,
+                            enabled = canGoNextVerse,
                             border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.55f)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = CmpGold),
                             modifier = Modifier.testTag("comparar_next_verse")
@@ -399,10 +446,11 @@ fun CompararVersiculoScreen(
             }
         }
 
-        // 3. Selector múltiple de versiones (2 a 5) + vista + resaltado de diferencias
-        item {
+        // 3. Selector múltiple de traducciones (2 a 5) + modos de vista + resaltado
+        item(contentType = "comparar_versions") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CmpCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -472,9 +520,35 @@ fun CompararVersiculoScreen(
                         }
                     }
 
+                    OutlinedButton(
+                        onClick = { showManageVersionsSheet = true },
+                        border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = CmpNightBg,
+                            contentColor = CmpGold
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("comparar_manage_versions_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Gestionar / importar traducciones JSON",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     HorizontalDivider(color = CmpGoldDeep.copy(alpha = 0.22f))
 
-                    // Interruptor de vista: Tarjetas apiladas vs En paralelo (2 columnas)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -541,7 +615,6 @@ fun CompararVersiculoScreen(
                         )
                     }
 
-                    // Interruptor "Resaltar palabras distintas"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -575,19 +648,31 @@ fun CompararVersiculoScreen(
             }
         }
 
-        // 4. Tarjetas comparativas (apiladas o en paralelo 2 columnas)
+        // 4. Tarjetas comparativas (apiladas o en paralelo 2 columnas), con acciones rápidas por tarjeta
+        val currentReference = "$selectedBook $selectedChapter:$selectedVerse"
         if (viewMode == CompareViewMode.STACKED) {
-            items(comparedTranslations, key = { it.version.code }) { item ->
+            items(
+                items = comparedTranslations,
+                key = { it.version.code },
+                contentType = { "comparar_stacked_card" }
+            ) { item ->
                 ComparedVersionCard(
                     item = item,
-                    reference = "$selectedBook $selectedChapter:$selectedVerse",
+                    reference = currentReference,
                     differingWords = differingWords,
-                    onImportMissingClick = { importTargetVersion = item.version }
+                    onCopySingleClick = {
+                        clipboard.setText(AnnotatedString(formatSingleTranslationForCopy(item)))
+                        onShowMessage("Cita ${item.version.code} copiada al portapapeles")
+                    },
+                    onSendSingleToNotesClick = { onSendSingleTranslationToNotes(item) }
                 )
             }
         } else {
-            val rows = comparedTranslations.chunked(2)
-            items(rows, key = { row -> row.joinToString("_") { it.version.code } }) { rowItems ->
+            items(
+                items = parallelRows,
+                key = { row -> row.joinToString("_") { it.version.code } },
+                contentType = { "comparar_parallel_row" }
+            ) { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -596,9 +681,13 @@ fun CompararVersiculoScreen(
                     rowItems.forEach { item ->
                         ComparedVersionCard(
                             item = item,
-                            reference = "$selectedBook $selectedChapter:$selectedVerse",
+                            reference = currentReference,
                             differingWords = differingWords,
-                            onImportMissingClick = { importTargetVersion = item.version },
+                            onCopySingleClick = {
+                                clipboard.setText(AnnotatedString(formatSingleTranslationForCopy(item)))
+                                onShowMessage("Cita ${item.version.code} copiada al portapapeles")
+                            },
+                            onSendSingleToNotesClick = { onSendSingleTranslationToNotes(item) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -609,10 +698,11 @@ fun CompararVersiculoScreen(
             }
         }
 
-        // 5. Códigos Strong asociados + botones Copiar cita y Enviar a Notas
-        item {
+        // 5. Códigos Strong asociados + acciones globales de comparativa
+        item(contentType = "comparar_actions") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = CmpCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.4f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -624,7 +714,7 @@ fun CompararVersiculoScreen(
                 ) {
                     if (strongCodes.isNotEmpty()) {
                         Text(
-                            text = "Raíces Strong de $selectedBook $selectedChapter:$selectedVerse",
+                            text = "Raíces Strong de $currentReference",
                             style = MaterialTheme.typography.labelLarge,
                             color = CmpGold
                         )
@@ -633,29 +723,19 @@ fun CompararVersiculoScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             strongCodes.forEach { code ->
-                                AssistChip(
-                                    onClick = { onStudyStrongCode(code) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Translate,
-                                            contentDescription = null,
-                                            tint = CmpGold,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = code,
-                                            color = CmpGold,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    },
-                                    colors = AssistChipDefaults.assistChipColors(
-                                        containerColor = CmpNightBg
-                                    ),
-                                    border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.6f)),
-                                    modifier = Modifier.testTag("comparar_strong_$code")
-                                )
+                                key(code) {
+                                    CompactGoldPillChip(
+                                        label = code,
+                                        leadingIcon = Icons.Rounded.Translate,
+                                        iconTint = CmpGold,
+                                        fontWeight = FontWeight.Bold,
+                                        onClick = { onStudyStrongCode(code) },
+                                        containerColor = CmpNightBg,
+                                        contentColor = CmpGold,
+                                        borderColor = CmpGold.copy(alpha = 0.6f),
+                                        modifier = Modifier.testTag("comparar_strong_$code")
+                                    )
+                                }
                             }
                         }
                         HorizontalDivider(color = CmpGoldDeep.copy(alpha = 0.22f))
@@ -682,7 +762,7 @@ fun CompararVersiculoScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Copiar cita")
+                            Text("Copiar comparativa")
                         }
 
                         Button(
@@ -702,7 +782,7 @@ fun CompararVersiculoScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Enviar a Notas",
+                                text = "Guardar comparativa",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -712,43 +792,60 @@ fun CompararVersiculoScreen(
         }
     }
 
-    if (showBookDialog) {
-        BookPickerDialog(
+    if (showBookSheet) {
+        BookPickerBottomSheet(
             selectedBook = selectedBook,
             onSelectBook = onSelectBook,
-            onDismiss = { showBookDialog = false }
+            onDismiss = { showBookSheet = false }
         )
     }
 
-    if (showChapterDialog) {
-        NumberGridPickerDialog(
-            title = "Capítulos de $selectedBook",
+    if (showChapterSheet) {
+        NumberGridPickerBottomSheet(
+            title = "Capítulos de $selectedBook ($totalChapters)",
+            subtitle = "Al cambiar de capítulo se reiniciará al versículo 1",
             maxNumber = totalChapters,
             selectedNumber = selectedChapter,
             onSelectNumber = onSelectChapter,
-            onDismiss = { showChapterDialog = false }
+            onDismiss = { showChapterSheet = false },
+            testTagPrefix = "comparar_chapter_cell"
         )
     }
 
-    if (showVerseDialog) {
-        NumberGridPickerDialog(
-            title = "Versículos de $selectedBook $selectedChapter",
+    if (showVerseSheet) {
+        NumberGridPickerBottomSheet(
+            title = "Versículos de $selectedBook $selectedChapter ($maxVerseInChapter)",
+            subtitle = "Selecciona cualquier versículo para comparar al instante",
             maxNumber = maxVerseInChapter,
             selectedNumber = selectedVerse,
             onSelectNumber = onSelectVerse,
-            onDismiss = { showVerseDialog = false }
+            onDismiss = { showVerseSheet = false },
+            testTagPrefix = "comparar_verse_cell"
         )
     }
 
-    importTargetVersion?.let { target ->
+    if (showManageVersionsSheet) {
+        ManageCompareTranslationsBottomSheet(
+            availableVersions = availableVersions,
+            selectedVersionCodes = selectedVersionCodes,
+            loadedVerseCountsByVersion = loadedVerseCountsByVersion,
+            onToggleVersion = onToggleVersion,
+            onDeleteCustomVersion = onDeleteCustomVersion,
+            onOpenImportJson = {
+                showManageVersionsSheet = false
+                showImportJsonDialog = true
+            },
+            onDismiss = { showManageVersionsSheet = false }
+        )
+    }
+
+    if (showImportJsonDialog) {
         AddBibleVersionDialog(
-            initialCode = target.code,
-            initialName = target.name,
             onInspectJsonFile = onInspectJsonFile,
-            onDismiss = { importTargetVersion = null },
+            onDismiss = { showImportJsonDialog = false },
             onConfirm = { code, name, desc, rawJson ->
                 onAddVersion(code, name, desc, rawJson)
-                importTargetVersion = null
+                showImportJsonDialog = false
             }
         )
     }
@@ -759,11 +856,13 @@ private fun ComparedVersionCard(
     item: ComparedVerseTranslation,
     reference: String,
     differingWords: Set<String>,
-    onImportMissingClick: () -> Unit,
+    onCopySingleClick: () -> Unit,
+    onSendSingleToNotesClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = CmpCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             width = 1.dp,
             color = if (item.isMissingLocalFile) CmpGoldDeep.copy(alpha = 0.45f) else CmpGold.copy(alpha = 0.55f)
@@ -811,47 +910,534 @@ private fun ComparedVersionCard(
             )
 
             val verseText = item.text
-            if (verseText != null) {
-                Text(
-                    text = buildDiffHighlightedVerseText(verseText, differingWords),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = CmpTextPrimary
+            when {
+                verseText != null -> {
+                    val highlightedVerse = remember(verseText, differingWords) {
+                        buildDiffHighlightedVerseText(verseText, differingWords)
+                    }
+                    Text(
+                        text = highlightedVerse,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = CmpTextPrimary
+                    )
+
+                    HorizontalDivider(color = CmpGoldDeep.copy(alpha = 0.2f))
+
+                    // Acciones rápidas por tarjeta: copiar cita con versión y enviar a Notas
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onCopySingleClick,
+                            border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.65f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CmpGold),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("comparar_copy_single_${item.version.code}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copiar ${item.version.code}",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Copiar",
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1
+                            )
+                        }
+
+                        Button(
+                            onClick = onSendSingleToNotesClick,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CmpGold,
+                                contentColor = CmpNightBg
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("comparar_notes_single_${item.version.code}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EditNote,
+                                contentDescription = "Enviar ${item.version.code} a Notas",
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Notas",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                item.isLoading -> {
+                    Surface(
+                        color = CmpNightBg,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = CmpGold,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Sincronizando $reference en ${item.version.code}…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CmpTextSecondary
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    Surface(
+                        color = CmpNightBg,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "No disponible en ${item.version.code} para $reference. Puedes importar su JSON completo desde «Gestionar / importar traducciones JSON».",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CmpTextSecondary,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ManageCompareTranslationsBottomSheet(
+    availableVersions: List<BibleVersionOption>,
+    selectedVersionCodes: List<String>,
+    loadedVerseCountsByVersion: Map<String, Int>,
+    onToggleVersion: (String) -> Unit,
+    onDeleteCustomVersion: (customId: String, code: String) -> Unit,
+    onOpenImportJson: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CmpCardBg,
+        contentColor = CmpTextPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = CmpGoldDeep) },
+        modifier = Modifier.testTag("comparar_manage_versions_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Traducciones y datos locales",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = CmpGold
+                    )
+                    Text(
+                        text = "Base SQLite unificada compartida con la pestaña Biblia",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CmpTextSecondary
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Cerrar gestor de traducciones",
+                        tint = CmpGold
+                    )
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    items = availableVersions,
+                    key = { it.code },
+                    contentType = { "manage_version_row" }
+                ) { version ->
+                    val isSelected = version.code in selectedVersionCodes
+                    val verseCount = loadedVerseCountsByVersion[version.code] ?: 0
+                    val countLabel = when {
+                        verseCount >= 30_000 -> "Completa offline · $verseCount versículos"
+                        verseCount > 0 -> "$verseCount versículos en caché SQLite"
+                        else -> "Sin datos locales completos"
+                    }
+
+                    Surface(
+                        color = if (isSelected) CmpGold.copy(alpha = 0.14f) else CmpNightBg,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isSelected) CmpGold else CmpGoldDeep.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleVersion(version.code) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = version.code,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CmpGold
+                                    )
+                                    if (isSelected) {
+                                        Surface(
+                                            color = CmpGold,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "Activa",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = CmpNightBg,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = version.name,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = CmpTextPrimary
+                                )
+                                Text(
+                                    text = countLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CmpTextSecondary
+                                )
+                            }
+
+                            if (version.isCustom && version.customId != null) {
+                                IconButton(
+                                    onClick = { onDeleteCustomVersion(version.customId, version.code) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Eliminar ${version.code}",
+                                        tint = CmpGoldDeep
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = onOpenImportJson,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = CmpGold,
+                    contentColor = CmpNightBg
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comparar_open_import_json_dialog")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
-            } else {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Importar archivo JSON completo",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookPickerBottomSheet(
+    selectedBook: String,
+    onSelectBook: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val initialTestament = remember(selectedBook) {
+        BibleCatalog.bookSpec(selectedBook)?.testament ?: Testament.OT
+    }
+    var activeTestament by remember { mutableStateOf(initialTestament) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val matchingOtBooks = remember(searchQuery) {
+        filterBooksForTestament(Testament.OT, searchQuery)
+    }
+    val matchingNtBooks = remember(searchQuery) {
+        filterBooksForTestament(Testament.NT, searchQuery)
+    }
+    val visibleBooks = if (activeTestament == Testament.OT) matchingOtBooks else matchingNtBooks
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CmpCardBg,
+        contentColor = CmpTextPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = CmpGoldDeep) },
+        modifier = Modifier.testTag("comparar_book_bottom_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Seleccionar Libro",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = CmpGold
+                    )
+                    Text(
+                        text = "66 libros canónicos · Antiguo y Nuevo Testamento",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CmpTextSecondary
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Cerrar selector de libros",
+                        tint = CmpGold
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = {
+                    Text(
+                        text = "Buscar libro por nombre (ej. Génesis, Mateo)…",
+                        color = CmpTextSecondary
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = CmpGold
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Limpiar búsqueda",
+                                tint = CmpTextSecondary
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = CmpGold,
+                    unfocusedBorderColor = CmpGoldDeep.copy(alpha = 0.5f),
+                    focusedContainerColor = CmpNightBg,
+                    unfocusedContainerColor = CmpNightBg,
+                    focusedTextColor = CmpTextPrimary,
+                    unfocusedTextColor = CmpTextPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("comparar_book_sheet_search")
+            )
+
+            val selectedTabIndex = if (activeTestament == Testament.OT) 0 else 1
+            SecondaryTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = CmpNightBg,
+                contentColor = CmpGold,
+                indicator = {
+                    TabRowDefaults.SecondaryIndicator(
+                        modifier = Modifier.tabIndicatorOffset(selectedTabIndex),
+                        color = CmpGold
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Tab(
+                    selected = activeTestament == Testament.OT,
+                    onClick = { activeTestament = Testament.OT },
+                    text = {
+                        Text(
+                            text = "Antiguo Testamento (${matchingOtBooks.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (activeTestament == Testament.OT) FontWeight.Bold else FontWeight.Medium,
+                            color = if (activeTestament == Testament.OT) CmpGold else CmpTextSecondary
+                        )
+                    },
+                    modifier = Modifier.testTag("comparar_tab_ot")
+                )
+                Tab(
+                    selected = activeTestament == Testament.NT,
+                    onClick = { activeTestament = Testament.NT },
+                    text = {
+                        Text(
+                            text = "Nuevo Testamento (${matchingNtBooks.size})",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = if (activeTestament == Testament.NT) FontWeight.Bold else FontWeight.Medium,
+                            color = if (activeTestament == Testament.NT) CmpGold else CmpTextSecondary
+                        )
+                    },
+                    modifier = Modifier.testTag("comparar_tab_nt")
+                )
+            }
+
+            if (visibleBooks.isEmpty()) {
+                val otherTestament = if (activeTestament == Testament.OT) Testament.NT else Testament.OT
+                val otherCount = if (activeTestament == Testament.OT) matchingNtBooks.size else matchingOtBooks.size
                 Surface(
                     color = CmpNightBg,
                     shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.35f)),
+                    border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
+                        modifier = Modifier.padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Sin archivo JSON local para esta versión",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "No hay libros que coincidan en ${activeTestament.label}",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = CmpTextSecondary
                         )
-                        OutlinedButton(
-                            onClick = onImportMissingClick,
-                            border = BorderStroke(1.dp, CmpGold.copy(alpha = 0.7f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CmpGold),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("comparar_import_${item.version.code}")
+                        if (otherCount > 0) {
+                            OutlinedButton(
+                                onClick = { activeTestament = otherTestament },
+                                border = BorderStroke(1.dp, CmpGold),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = CmpGold)
+                            ) {
+                                Text("Ver $otherCount coincidencia(s) en ${otherTestament.label}")
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(
+                        items = visibleBooks,
+                        key = { it.name },
+                        contentType = { "book_row" }
+                    ) { spec ->
+                        val isSelected = spec.name == selectedBook
+                        Surface(
+                            color = if (isSelected) CmpGold.copy(alpha = 0.16f) else CmpNightBg,
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) CmpGold else CmpGoldDeep.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectBook(spec.name)
+                                    onDismiss()
+                                }
+                                .testTag("comparar_book_item_${spec.name}")
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Importar JSON",
-                                style = MaterialTheme.typography.labelMedium
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = spec.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isSelected) CmpGold else CmpTextPrimary
+                                    )
+                                    Text(
+                                        text = spec.testament.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CmpTextSecondary
+                                    )
+                                }
+                                Surface(
+                                    color = if (isSelected) CmpGold else CmpCardBg,
+                                    shape = MaterialTheme.shapes.small,
+                                    border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "${spec.chapterCount} cap.",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) CmpNightBg else CmpGoldDeep,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -860,34 +1446,70 @@ private fun ComparedVersionCard(
     }
 }
 
+private fun filterBooksForTestament(testament: Testament, rawQuery: String): List<BibleBookSpec> {
+    return BibleCatalog.filterBooks(rawQuery, testament)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NumberGridPickerDialog(
+private fun NumberGridPickerBottomSheet(
     title: String,
+    subtitle: String,
     maxNumber: Int,
     selectedNumber: Int,
     onSelectNumber: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    testTagPrefix: String
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val numbers = remember(maxNumber) { (1..maxNumber.coerceAtLeast(1)).toList() }
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = CmpCardBg,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = CmpGold
-            )
-        },
-        text = {
+        contentColor = CmpTextPrimary,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = CmpGoldDeep) },
+        modifier = Modifier.testTag("${testTagPrefix}_bottom_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = CmpGold
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CmpTextSecondary
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Cerrar", color = CmpGold)
+                }
+            }
+
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 52.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                columns = GridCells.Adaptive(minSize = 54.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 360.dp)
             ) {
                 items(numbers, key = { it }) { num ->
                     val isSelected = num == selectedNumber
@@ -896,7 +1518,7 @@ private fun NumberGridPickerDialog(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(
                             1.dp,
-                            if (isSelected) CmpGold else CmpGoldDeep.copy(alpha = 0.4f)
+                            if (isSelected) CmpGold else CmpGoldDeep.copy(alpha = 0.45f)
                         ),
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -904,6 +1526,7 @@ private fun NumberGridPickerDialog(
                                 onSelectNumber(num)
                                 onDismiss()
                             }
+                            .testTag("${testTagPrefix}_$num")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
@@ -916,13 +1539,8 @@ private fun NumberGridPickerDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cerrar", color = CmpGold)
-            }
         }
-    )
+    }
 }
 
 private fun buildDiffHighlightedVerseText(
@@ -933,13 +1551,13 @@ private fun buildDiffHighlightedVerseText(
 
     return buildAnnotatedString {
         var lastIndex = 0
-        tokenWordRegex.findAll(text).forEach { match ->
+        SearchTextUtils.extractWordMatches(text).forEach { match ->
             val start = match.range.first
             val endExclusive = match.range.last + 1
             if (start > lastIndex) {
                 append(text.substring(lastIndex, start))
             }
-            val norm = VerseComparisonHelper.normalizeWord(match.value)
+            val norm = SearchTextUtils.normalizeSingleWord(match.value)
             if (norm in differingWords) {
                 withStyle(
                     SpanStyle(

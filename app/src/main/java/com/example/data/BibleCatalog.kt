@@ -1,7 +1,5 @@
 package com.example.data
 
-import java.text.Normalizer
-
 object BibleCatalog {
 
     val defaultVersions: List<BibleVersionOption> = listOf(
@@ -134,13 +132,26 @@ object BibleCatalog {
         "Apocalipsis"
     )
 
+    private val parseRefWhitespaceRegex = Regex("\\s+")
+    private val parseRefRegex = Regex(
+        """^([1-3]?\s*[A-Za-zÁÉÍÓÚáéíóúÜüÑñ.]+(?:\s+de\s+(?:los\s+)?[A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)*)\s+(\d{1,3})(?:[:.\s]+(\d{1,3}))?$"""
+    )
+
+    private val normalizedBookSearchEntries: List<Triple<BibleBookSpec, String, List<String>>> by lazy {
+        allBooks.map { spec ->
+            Triple(
+                spec,
+                SearchTextUtils.normalizeForSearch(spec.name),
+                spec.abbreviations.map { SearchTextUtils.normalizeForSearch(it) }
+            )
+        }
+    }
+
     private val bookByNormalizedKey: Map<String, BibleBookSpec> by lazy {
         buildMap {
-            allBooks.forEach { spec ->
-                put(normalizeText(spec.name), spec)
-                spec.abbreviations.forEach { abbr ->
-                    put(normalizeText(abbr), spec)
-                }
+            normalizedBookSearchEntries.forEach { (spec, normName, normAbbrs) ->
+                put(normName, spec)
+                normAbbrs.forEach { abbr -> put(abbr, spec) }
             }
         }
     }
@@ -169,13 +180,76 @@ object BibleCatalog {
         "Apocalipsis 1:16" to listOf("G3162", "G1411")
     )
 
-    fun bookSpec(book: String): BibleBookSpec? = bookByNormalizedKey[normalizeText(book)]
+    fun bookSpec(book: String): BibleBookSpec? {
+        bookByNormalizedKey[normalizeText(book)]?.let { return it }
+        val resolved = normalizeBookName(book) ?: return null
+        return bookByNormalizedKey[normalizeText(resolved)]
+    }
 
-    fun canonicalIndex(book: String): Int = bookOrderMap[book] ?: Int.MAX_VALUE
+    fun canonicalIndex(book: String): Int {
+        val canonical = normalizeBookName(book) ?: book
+        return bookOrderMap[canonical] ?: Int.MAX_VALUE
+    }
+
+    fun bookNumber(book: String): Int? {
+        val canonical = normalizeBookName(book) ?: return null
+        val idx = bookOrderMap[canonical] ?: return null
+        return idx + 1
+    }
+
+    fun bookByNumber(number: Int): BibleBookSpec? {
+        if (number !in 1..allBooks.size) return null
+        return allBooks[number - 1]
+    }
 
     fun chaptersForBook(book: String): List<Int> {
         val count = bookSpec(book)?.chapterCount ?: 1
         return (1..count).toList()
+    }
+
+    fun verseCount(book: String, chapter: Int): Int {
+        val canonicalBook = bookSpec(book)?.name ?: book
+        return BibleCanonVerseCounts.verseCount(canonicalBook, chapter)
+    }
+
+    fun previousReference(book: String, chapter: Int, verse: Int): ParsedBibleReference? {
+        val canonicalBook = bookSpec(book)?.name ?: book
+        if (verse > 1) {
+            return ParsedBibleReference(canonicalBook, chapter, verse - 1)
+        }
+        if (chapter > 1) {
+            val prevChapter = chapter - 1
+            return ParsedBibleReference(canonicalBook, prevChapter, verseCount(canonicalBook, prevChapter))
+        }
+        val currentIdx = allBooks.indexOfFirst { it.name == canonicalBook }
+        if (currentIdx > 0) {
+            val prevBook = allBooks[currentIdx - 1]
+            val lastChapter = prevBook.chapterCount
+            return ParsedBibleReference(prevBook.name, lastChapter, verseCount(prevBook.name, lastChapter))
+        }
+        return null
+    }
+
+    fun nextReference(
+        book: String,
+        chapter: Int,
+        verse: Int,
+        maxVerseOverride: Int? = null
+    ): ParsedBibleReference? {
+        val spec = bookSpec(book) ?: return null
+        val maxV = maxOf(verseCount(spec.name, chapter), maxVerseOverride ?: 0)
+        if (verse < maxV) {
+            return ParsedBibleReference(spec.name, chapter, verse + 1)
+        }
+        if (chapter < spec.chapterCount) {
+            return ParsedBibleReference(spec.name, chapter + 1, 1)
+        }
+        val currentIdx = allBooks.indexOfFirst { it.name == spec.name }
+        if (currentIdx in 0 until allBooks.lastIndex) {
+            val nextBook = allBooks[currentIdx + 1]
+            return ParsedBibleReference(nextBook.name, 1, 1)
+        }
+        return null
     }
 
     fun strongCodesFor(book: String, chapter: Int, verse: Int): List<String> {
@@ -184,6 +258,10 @@ object BibleCatalog {
 
     fun normalizeBookName(raw: String, canonicalIndexHint: Int? = null): String? {
         var key = normalizeText(raw).replace(".", "")
+        val numericCode = key.toIntOrNull()
+        if (numericCode != null && numericCode in 1..allBooks.size) {
+            return allBooks[numericCode - 1].name
+        }
         key = when {
             key.startsWith("iii ") -> "3 " + key.removePrefix("iii ")
             key.startsWith("ii ") -> "2 " + key.removePrefix("ii ")
@@ -198,8 +276,8 @@ object BibleCatalog {
             bookByNormalizedKey[key]?.let { return it.name }
 
             if (key.length >= 3) {
-                val matches = allBooks.filter { normalizeText(it.name).startsWith(key) }
-                if (matches.size == 1) return matches.first().name
+                val matches = normalizedBookSearchEntries.filter { it.second.startsWith(key) }
+                if (matches.size == 1) return matches.first().first.name
             }
         }
         if (canonicalIndexHint != null && canonicalIndexHint in allBooks.indices) {
@@ -208,12 +286,24 @@ object BibleCatalog {
         return null
     }
 
+    fun filterBooks(query: String, testament: Testament?): List<BibleBookSpec> {
+        val normQuery = normalizeText(query)
+        if (normQuery.isEmpty() && testament == null) return allBooks
+        return normalizedBookSearchEntries.mapNotNull { (spec, normName, normAbbrs) ->
+            val matchesTestament = testament == null || spec.testament == testament
+            if (!matchesTestament) return@mapNotNull null
+            val matchesQuery = normQuery.isEmpty() ||
+                normName.contains(normQuery) ||
+                normAbbrs.any { it.contains(normQuery) }
+            if (matchesQuery) spec else null
+        }
+    }
+
     fun parseReference(query: String): ParsedBibleReference? {
-        val cleaned = query.trim().replace(Regex("\\s+"), " ")
+        val cleaned = query.trim().replace(parseRefWhitespaceRegex, " ")
         if (cleaned.isEmpty()) return null
 
-        val regex = Regex("""^([1-3]?\s*[A-Za-zÁÉÍÓÚáéíóúÜüÑñ.]+(?:\s+de\s+(?:los\s+)?[A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)*)\s+(\d{1,3})(?:[:.\s]+(\d{1,3}))?$""")
-        val match = regex.matchEntire(cleaned) ?: return null
+        val match = parseRefRegex.matchEntire(cleaned) ?: return null
 
         val rawBook = match.groupValues[1].trim()
         val rawChapter = match.groupValues[2].toIntOrNull() ?: return null
@@ -231,10 +321,12 @@ object BibleCatalog {
         )
     }
 
-    fun normalizeText(input: String): String {
-        val decomposed = Normalizer.normalize(input.trim().lowercase(), Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+    fun parsePassageStart(reference: String): ParsedBibleReference? {
+        val cleaned = reference.trim().replace('–', '-').replace('—', '-')
+        if (cleaned.isEmpty()) return null
+        val beforeRange = cleaned.substringBefore('-').trim()
+        return parseReference(beforeRange) ?: parseReference(cleaned)
     }
+
+    fun normalizeText(input: String): String = SearchTextUtils.normalizeForSearch(input)
 }

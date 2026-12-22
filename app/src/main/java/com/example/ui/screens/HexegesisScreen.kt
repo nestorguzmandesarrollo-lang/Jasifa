@@ -29,8 +29,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.HexegesisCatalog
 import com.example.data.HexegesisStep
+import com.example.ui.components.CompactGoldPillChip
 
 private val HexNightBg = Color(0xFF0A111A)
 private val HexCardBg = Color(0xFF131E2C)
@@ -87,9 +87,10 @@ fun HexegesisScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Encabezado y tarjeta introductoria
-        item {
+        item(contentType = "hexegesis_header") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = HexCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, HexGold.copy(alpha = 0.45f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -144,7 +145,7 @@ fun HexegesisScreen(
         }
 
         // Buscador en tiempo real + chips de los 7 pasos
-        item {
+        item(contentType = "hexegesis_controls") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query,
@@ -192,7 +193,7 @@ fun HexegesisScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    item {
+                    item(contentType = "hexegesis_filter_chip") {
                         val selectedAll = selectedStepId == null
                         FilterChip(
                             selected = selectedAll,
@@ -219,7 +220,11 @@ fun HexegesisScreen(
                         )
                     }
 
-                    items(HexegesisCatalog.steps, key = { it.id }) { step ->
+                    items(
+                        items = HexegesisCatalog.steps,
+                        key = { it.id },
+                        contentType = { "hexegesis_filter_chip" }
+                    ) { step ->
                         val isSelected = selectedStepId == step.id
                         FilterChip(
                             selected = isSelected,
@@ -252,7 +257,7 @@ fun HexegesisScreen(
         }
 
         if (steps.isEmpty()) {
-            item {
+            item(contentType = "hexegesis_empty") {
                 Surface(
                     color = HexCardBg,
                     shape = MaterialTheme.shapes.large,
@@ -288,7 +293,11 @@ fun HexegesisScreen(
                 }
             }
         } else {
-            items(steps, key = { it.id }) { step ->
+            items(
+                items = steps,
+                key = { it.id },
+                contentType = { "hexegesis_card" }
+            ) { step ->
                 val forceExpanded = query.isNotBlank() || selectedStepId != null
                 val isExpanded = forceExpanded || (step.id in expandedIds)
 
@@ -323,6 +332,7 @@ private fun HexegesisStepCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = HexCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             width = if (isExpanded) 1.4.dp else 1.dp,
             color = if (isExpanded) HexGold.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant
@@ -472,30 +482,17 @@ private fun HexegesisStepCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             step.bibleRefs.forEach { ref ->
-                                AssistChip(
-                                    onClick = { onOpenBibleReference(ref) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                            contentDescription = null,
-                                            tint = HexGold,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = ref,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = HexGold
-                                        )
-                                    },
-                                    colors = AssistChipDefaults.assistChipColors(
+                                key(ref) {
+                                    CompactGoldPillChip(
+                                        label = ref,
+                                        leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                                        onClick = { onOpenBibleReference(ref) },
                                         containerColor = HexNightBg,
-                                        labelColor = HexGold
-                                    ),
-                                    border = BorderStroke(1.dp, HexGold.copy(alpha = 0.6f)),
-                                    modifier = Modifier.testTag("hexegesis_ref_${step.id}_$ref")
-                                )
+                                        contentColor = HexGold,
+                                        borderColor = HexGold.copy(alpha = 0.6f),
+                                        modifier = Modifier.testTag("hexegesis_ref_${step.id}_$ref")
+                                    )
+                                }
                             }
                         }
                     }

@@ -17,9 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -55,7 +53,7 @@ fun HeroArtworkBanner(
                     )
                 )
             ),
-            shadowElevation = 14.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -77,12 +75,7 @@ fun HeroArtworkBanner(
                         fontSize = 44.sp,
                         lineHeight = 50.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 6.sp,
-                        shadow = Shadow(
-                            color = RevelationGold.copy(alpha = 0.6f),
-                            offset = Offset(0f, 0f),
-                            blurRadius = 24f
-                        )
+                        letterSpacing = 6.sp
                     ),
                     color = RadiantCreamGold,
                     textAlign = TextAlign.Center,

@@ -165,23 +165,30 @@ object SystematicTheologyCatalog {
         )
     )
 
-    fun filter(query: String, selectedDivisionId: String?): List<TheologyDivision> {
-        val base = if (selectedDivisionId != null) {
-            divisions.filter { it.id == selectedDivisionId }
-        } else {
-            divisions
+    private val indexedDivisions: List<Pair<TheologyDivision, String>> by lazy {
+        divisions.map { d ->
+            val blob = SearchTextUtils.normalizeForSearch(
+                buildString {
+                    append(d.title).append(' ')
+                    append(d.subtitle).append(' ')
+                    append(d.summary).append(' ')
+                    d.keyPoints.forEach { append(it).append(' ') }
+                    d.bibleRefs.forEach { append(it).append(' ') }
+                    d.keywords.forEach { append(it).append(' ') }
+                }
+            )
+            d to blob
         }
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return base
+    }
 
-        val normQuery = BibleCatalog.normalizeText(trimmed)
-        return base.filter { d ->
-            BibleCatalog.normalizeText(d.title).contains(normQuery) ||
-                BibleCatalog.normalizeText(d.subtitle).contains(normQuery) ||
-                BibleCatalog.normalizeText(d.summary).contains(normQuery) ||
-                d.keyPoints.any { BibleCatalog.normalizeText(it).contains(normQuery) } ||
-                d.bibleRefs.any { BibleCatalog.normalizeText(it).contains(normQuery) } ||
-                d.keywords.any { BibleCatalog.normalizeText(it).contains(normQuery) }
+    fun filter(query: String, selectedDivisionId: String?): List<TheologyDivision> {
+        val normQuery = SearchTextUtils.normalizeForSearch(query)
+        if (normQuery.isEmpty() && selectedDivisionId == null) return divisions
+        if (normQuery.isEmpty()) return divisions.filter { it.id == selectedDivisionId }
+
+        return indexedDivisions.mapNotNull { (d, blob) ->
+            val matchesDivision = selectedDivisionId == null || d.id == selectedDivisionId
+            if (matchesDivision && blob.contains(normQuery)) d else null
         }
     }
 }

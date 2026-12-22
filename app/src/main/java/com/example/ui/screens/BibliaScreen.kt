@@ -17,11 +17,15 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -45,8 +49,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -68,6 +70,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,11 +83,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BibleCatalog
@@ -93,10 +94,17 @@ import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
 import com.example.data.ParsedBibleReference
 import com.example.ui.BibleDownloadState
+import com.example.ui.components.CompactGoldPillChip
 import com.example.ui.components.HeroArtworkBanner
+import com.example.ui.components.rememberHighlightedText
 import com.example.ui.theme.DeepBurnishedGold
 import com.example.ui.theme.RadiantCreamGold
-import java.text.Normalizer
+
+private val BibliaHighlightStyle = SpanStyle(
+    background = BibliaGold.copy(alpha = 0.28f),
+    color = BibliaGold,
+    fontWeight = FontWeight.Bold
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -175,12 +183,12 @@ fun BibliaScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(contentType = "hero") {
             HeroArtworkBanner()
         }
 
         // Tarjeta de versiones + descarga inicial discreta + "+ Agregar versión"
-        item {
+        item(contentType = "versions") {
             VersionsSelectorCard(
                 versions = versions,
                 selectedVersionCode = selectedVersionCode,
@@ -194,7 +202,7 @@ fun BibliaScreen(
         }
 
         // Buscador + Selector completo de 66 libros + Capítulos + Versículos + Etiqueta de traducción activa
-        item {
+        item(contentType = "controls") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = searchQuery,
@@ -262,6 +270,7 @@ fun BibliaScreen(
                 if (!isWordSearchActive) {
                     Card(
                         colors = CardDefaults.cardColors(containerColor = BibliaCardBg),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shape = MaterialTheme.shapes.large
                     ) {
@@ -376,12 +385,19 @@ fun BibliaScreen(
                             }
 
                             if (expandChapterGrid) {
-                                FlowRow(
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(minSize = 52.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 260.dp)
                                 ) {
-                                    chaptersList.forEach { ch ->
+                                    gridItems(
+                                        items = chaptersList,
+                                        key = { it },
+                                        contentType = { "chapter_grid_pill" }
+                                    ) { ch ->
                                         ChapterNumberPill(
                                             number = ch,
                                             isSelected = ch == selectedChapter,
@@ -396,7 +412,11 @@ fun BibliaScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(chaptersList, key = { it }) { ch ->
+                                    items(
+                                        items = chaptersList,
+                                        key = { it },
+                                        contentType = { "chapter_pill" }
+                                    ) { ch ->
                                         ChapterNumberPill(
                                             number = ch,
                                             isSelected = ch == selectedChapter,
@@ -445,7 +465,11 @@ fun BibliaScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    items(verses, key = { it.verse }) { v ->
+                                    items(
+                                        items = verses,
+                                        key = { it.verse },
+                                        contentType = { "verse_jump_pill" }
+                                    ) { v ->
                                         val isVerseSelected = v.verse == selectedVerseNumber
                                         Surface(
                                             color = if (isVerseSelected) BibliaGold else BibliaNightBg,
@@ -534,7 +558,7 @@ fun BibliaScreen(
 
         when {
             isBibleLoading -> {
-                item {
+                item(contentType = "loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -547,7 +571,7 @@ fun BibliaScreen(
             }
 
             verses.isEmpty() -> {
-                item {
+                item(contentType = "empty") {
                     MissingChapterOrEmptyCard(
                         isWordSearchActive = isWordSearchActive,
                         searchQuery = searchQuery,
@@ -564,7 +588,11 @@ fun BibliaScreen(
             }
 
             else -> {
-                items(verses, key = { "${it.book}_${it.chapter}_${it.verse}" }) { verse ->
+                items(
+                    items = verses,
+                    key = { "${it.activeVersionKey(selectedVersionCode)}_${it.book}_${it.chapter}_${it.verse}" },
+                    contentType = { "verse_card" }
+                ) { verse ->
                     val actualVersionCode = verse.activeVersionKey(selectedVersionCode)
                     val text = verse.textForVersion(actualVersionCode)
                     val isHighlighted = !isWordSearchActive && selectedVerseNumber == verse.verse
@@ -631,6 +659,7 @@ private fun VersionsSelectorCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = BibliaCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large
     ) {
@@ -683,7 +712,11 @@ private fun VersionsSelectorCard(
             }
 
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(versions, key = { it.code + it.customId }) { version ->
+                items(
+                    items = versions,
+                    key = { it.code + it.customId },
+                    contentType = { "version_chip" }
+                ) { version ->
                     val isSelected = version.code == selectedVersionCode
                     FilterChip(
                         selected = isSelected,
@@ -958,15 +991,15 @@ private fun MissingChapterOrEmptyCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     loadedChaptersForBook.sorted().take(8).forEach { ch ->
-                        AssistChip(
-                            onClick = { onSelectChapter(ch) },
-                            label = { Text("$selectedBook $ch") },
-                            colors = AssistChipDefaults.assistChipColors(
+                        key(ch) {
+                            CompactGoldPillChip(
+                                label = "$selectedBook $ch",
+                                onClick = { onSelectChapter(ch) },
                                 containerColor = BibliaNightBg,
-                                labelColor = BibliaGold
-                            ),
-                            border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.6f))
-                        )
+                                contentColor = BibliaGold,
+                                borderColor = BibliaGold.copy(alpha = 0.6f)
+                            )
+                        }
                     }
                 }
             }
@@ -1043,6 +1076,7 @@ private fun VerseReadingCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(if (isHighlighted) 1.8.dp else 1.dp, borderColor),
         shape = MaterialTheme.shapes.large,
         modifier = Modifier
@@ -1096,7 +1130,11 @@ private fun VerseReadingCard(
             }
 
             Text(
-                text = buildHighlightedVerseText(verseText, highlightQuery),
+                text = rememberHighlightedText(
+                    text = verseText,
+                    rawQuery = highlightQuery,
+                    highlightStyle = BibliaHighlightStyle
+                ),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -1145,88 +1183,20 @@ private fun VerseReadingCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     verse.strongCodes.forEach { code ->
-                        AssistChip(
-                            onClick = { onStudyStrongCode(code) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Translate,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = BibliaGold
-                                )
-                            },
-                            label = { Text(code) },
-                            colors = AssistChipDefaults.assistChipColors(
+                        key(code) {
+                            CompactGoldPillChip(
+                                label = code,
+                                leadingIcon = Icons.Rounded.Translate,
+                                iconTint = BibliaGold,
+                                onClick = { onStudyStrongCode(code) },
                                 containerColor = BibliaNightBg,
-                                labelColor = RadiantCreamGold
-                            ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        )
+                                contentColor = RadiantCreamGold,
+                                borderColor = MaterialTheme.colorScheme.outline
+                            )
+                        }
                     }
                 }
             }
         }
     }
-}
-
-private fun buildHighlightedVerseText(text: String, rawQuery: String): AnnotatedString {
-    val query = rawQuery.trim()
-    if (query.isEmpty()) return AnnotatedString(text)
-
-    val normQuery = stripDiacriticsLower(query)
-    if (normQuery.isEmpty()) return AnnotatedString(text)
-
-    val origIndices = ArrayList<Int>(text.length)
-    val normBuilder = StringBuilder(text.length)
-    text.forEachIndexed { idx, ch ->
-        val decomposed = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
-        for (dc in decomposed) {
-            if (Character.getType(dc) != Character.NON_SPACING_MARK.toInt()) {
-                normBuilder.append(dc.lowercaseChar())
-                origIndices.add(idx)
-            }
-        }
-    }
-    val normText = normBuilder.toString()
-
-    return buildAnnotatedString {
-        var cursorOrig = 0
-        var searchStart = 0
-        while (searchStart < normText.length) {
-            val matchNormIdx = normText.indexOf(normQuery, startIndex = searchStart)
-            if (matchNormIdx < 0) break
-
-            val origStart = origIndices[matchNormIdx]
-            val matchNormEnd = matchNormIdx + normQuery.length - 1
-            val origEndExclusive = if (matchNormEnd + 1 < origIndices.size) {
-                origIndices[matchNormEnd + 1]
-            } else {
-                text.length
-            }
-
-            if (origStart > cursorOrig) {
-                append(text.substring(cursorOrig, origStart))
-            }
-            withStyle(
-                SpanStyle(
-                    background = BibliaGold.copy(alpha = 0.28f),
-                    color = BibliaGold,
-                    fontWeight = FontWeight.Bold
-                )
-            ) {
-                append(text.substring(origStart, origEndExclusive))
-            }
-            cursorOrig = origEndExclusive
-            searchStart = matchNormIdx + normQuery.length
-        }
-        if (cursorOrig < text.length) {
-            append(text.substring(cursorOrig))
-        }
-    }
-}
-
-private fun stripDiacriticsLower(input: String): String {
-    return Normalizer.normalize(input, Normalizer.Form.NFD)
-        .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-        .lowercase()
 }

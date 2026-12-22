@@ -70,14 +70,7 @@ internal fun BookPickerDialog(
     var selectedTestament by remember { mutableStateOf<Testament?>(null) }
 
     val filteredBooks = remember(filterQuery, selectedTestament) {
-        val normQuery = BibleCatalog.normalizeText(filterQuery)
-        BibleCatalog.allBooks.filter { spec ->
-            val matchesTestament = selectedTestament == null || spec.testament == selectedTestament
-            val matchesQuery = normQuery.isEmpty() ||
-                BibleCatalog.normalizeText(spec.name).contains(normQuery) ||
-                spec.abbreviations.any { BibleCatalog.normalizeText(it).contains(normQuery) }
-            matchesTestament && matchesQuery
-        }
+        BibleCatalog.filterBooks(filterQuery, selectedTestament)
     }
 
     AlertDialog(
@@ -162,7 +155,11 @@ internal fun BookPickerDialog(
                         .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filteredBooks, key = { it.name }) { spec ->
+                    items(
+                        items = filteredBooks,
+                        key = { it.name },
+                        contentType = { "book_row" }
+                    ) { spec ->
                         BookPickerRow(
                             spec = spec,
                             isSelected = spec.name == selectedBook,

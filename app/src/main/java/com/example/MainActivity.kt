@@ -38,10 +38,12 @@ import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,9 +66,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -78,12 +77,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.AppTab
 import com.example.data.BibleDictionaryRepository
 import com.example.data.BibleJsonRepository
+import com.example.data.CrossReferencesRepository
 import com.example.data.RevelacionRepository
 import com.example.ui.RevelacionViewModel
 import com.example.ui.screens.BibliaScreen
@@ -93,8 +94,10 @@ import com.example.ui.screens.HermeneuticaScreen
 import com.example.ui.screens.HexegesisScreen
 import com.example.ui.screens.LogosScreen
 import com.example.ui.screens.NotasScreen
+import com.example.ui.screens.ReferenciasArmoniasScreen
 import com.example.ui.screens.StrongScreen
 import com.example.ui.screens.TeologiaScreen
+import com.example.ui.screens.TiposAntitiposScreen
 import com.example.ui.theme.DeepBurnishedGold
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.RadiantCreamGold
@@ -129,9 +132,11 @@ private val destinations = listOf(
     NavDestination(AppTab.LOGOS, R.string.nav_logos, R.string.nav_logos, Icons.Rounded.Language, "nav_logos"),
     NavDestination(AppTab.TEOLOGIA, R.string.nav_teologia_short, R.string.nav_teologia, Icons.Rounded.AccountBalance, "nav_teologia"),
     NavDestination(AppTab.HERMENEUTICA, R.string.nav_hermeneutica, R.string.nav_hermeneutica, Icons.AutoMirrored.Rounded.ManageSearch, "nav_hermeneutica"),
+    NavDestination(AppTab.TIPOS_ANTITIPOS, R.string.nav_tipos_antitipos_short, R.string.nav_tipos_antitipos, Icons.Rounded.Layers, "nav_tipos_antitipos"),
     NavDestination(AppTab.HEXEGESIS, R.string.nav_hexegesis, R.string.nav_hexegesis, Icons.Rounded.FindInPage, "nav_hexegesis"),
     NavDestination(AppTab.DICCIONARIO, R.string.nav_diccionario, R.string.nav_diccionario, Icons.Rounded.AutoStories, "nav_diccionario"),
     NavDestination(AppTab.COMPARAR_VERSICULO, R.string.nav_comparar_versiculo, R.string.nav_comparar_versiculo, Icons.AutoMirrored.Rounded.CompareArrows, "nav_comparar_versiculo"),
+    NavDestination(AppTab.REFERENCIAS_ARMONIAS, R.string.nav_referencias_armonias, R.string.nav_referencias_armonias, Icons.Rounded.AccountTree, "nav_referencias_armonias"),
     NavDestination(AppTab.NOTAS, R.string.nav_notas, R.string.nav_notas, Icons.Rounded.EditNote, "nav_notas")
 )
 
@@ -144,13 +149,27 @@ fun RevelacionAppShell() {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
-                RevelacionViewModel(
-                    repository = RevelacionRepository(db),
-                    bibleJsonRepository = BibleJsonRepository(app.applicationContext),
-                    dictionaryRepository = BibleDictionaryRepository(app.applicationContext)
-                )
+                val savedStateHandle = createSavedStateHandle()
+                if (app is JasifaApplication) {
+                    RevelacionViewModel(
+                        repository = app.revelacionRepository,
+                        bibleJsonRepository = app.bibleJsonRepository,
+                        dictionaryRepository = app.dictionaryRepository,
+                        crossReferencesRepository = app.crossReferencesRepository,
+                        comparisonRepository = app.bibleComparisonRepository,
+                        savedStateHandle = savedStateHandle
+                    )
+                } else {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    RevelacionViewModel(
+                        repository = RevelacionRepository(db),
+                        bibleJsonRepository = BibleJsonRepository(app.applicationContext),
+                        dictionaryRepository = BibleDictionaryRepository(app.applicationContext),
+                        crossReferencesRepository = CrossReferencesRepository(app.applicationContext),
+                        savedStateHandle = savedStateHandle
+                    )
+                }
             }
         }
     )
@@ -202,12 +221,24 @@ fun RevelacionAppShell() {
     val compareChapter by viewModel.compareChapter.collectAsStateWithLifecycle()
     val compareVerse by viewModel.compareVerse.collectAsStateWithLifecycle()
     val compareMaxVerse by viewModel.compareMaxVerseInChapter.collectAsStateWithLifecycle()
+    val canGoPreviousCompareVerse by viewModel.canGoPreviousCompareVerse.collectAsStateWithLifecycle()
+    val canGoNextCompareVerse by viewModel.canGoNextCompareVerse.collectAsStateWithLifecycle()
     val compareAvailableVersions by viewModel.compareAvailableVersions.collectAsStateWithLifecycle()
     val selectedCompareVersions by viewModel.selectedCompareVersionCodes.collectAsStateWithLifecycle()
+    val compareLoadedVerseCounts by viewModel.compareLoadedVerseCounts.collectAsStateWithLifecycle()
     val compareViewMode by viewModel.compareViewMode.collectAsStateWithLifecycle()
     val highlightCompareDifferences by viewModel.highlightCompareDifferences.collectAsStateWithLifecycle()
     val comparedTranslations by viewModel.comparedTranslations.collectAsStateWithLifecycle()
     val compareStrongCodes by viewModel.compareStrongCodes.collectAsStateWithLifecycle()
+
+    val crossRefQuery by viewModel.crossRefQuery.collectAsStateWithLifecycle()
+    val selectedCrossRefCategory by viewModel.selectedCrossRefCategory.collectAsStateWithLifecycle()
+    val crossRefEntries by viewModel.filteredCrossRefEntries.collectAsStateWithLifecycle()
+    val activeBiblePreviewState by viewModel.activeBiblePreviewState.collectAsStateWithLifecycle()
+
+    val typologyQuery by viewModel.typologyQuery.collectAsStateWithLifecycle()
+    val selectedTypologyCategory by viewModel.selectedTypologyCategory.collectAsStateWithLifecycle()
+    val typologyEntries by viewModel.filteredTypologyEntries.collectAsStateWithLifecycle()
 
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
@@ -230,21 +261,17 @@ fun RevelacionAppShell() {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(ObsidianNight, SlateSanctuary, ObsidianNight)
-                )
-            )
+            .background(ObsidianNight)
     ) {
         val isWideScreen = maxWidth >= 600.dp
 
         Scaffold(
-            containerColor = ObsidianNight.copy(alpha = 0f),
+            containerColor = ObsidianNight,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 CenterAlignedTopAppBar(
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                        containerColor = SlateSanctuary.copy(alpha = 0.94f),
+                        containerColor = SlateSanctuary,
                         titleContentColor = RadiantCreamGold
                     ),
                     title = {
@@ -268,15 +295,44 @@ fun RevelacionAppShell() {
                                 text = stringResource(R.string.brand_title).uppercase(),
                                 style = MaterialTheme.typography.headlineSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 3.sp,
-                                    shadow = Shadow(
-                                        color = RevelationGold.copy(alpha = 0.45f),
-                                        offset = Offset(0f, 0f),
-                                        blurRadius = 14f
-                                    )
+                                    letterSpacing = 3.sp
                                 ),
                                 color = RadiantCreamGold
                             )
+                        }
+                    },
+                    actions = {
+                        val isTiposActive = activeTab == AppTab.TIPOS_ANTITIPOS
+                        Surface(
+                            color = if (isTiposActive) RevelationGold else ObsidianNight,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { viewModel.selectTab(AppTab.TIPOS_ANTITIPOS) }
+                                .testTag("header_tipos_antitipos_button")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Layers,
+                                    contentDescription = stringResource(R.string.nav_tipos_antitipos),
+                                    tint = if (isTiposActive) ObsidianNight else RevelationGold,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Tipos",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isTiposActive) ObsidianNight else RadiantCreamGold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 )
@@ -400,6 +456,7 @@ fun RevelacionAppShell() {
                             onSelectDivision = viewModel::selectTheologyDivision,
                             onOpenBibleReference = viewModel::openBibleReferenceFromTheology,
                             onSendToNotes = viewModel::startNoteFromTheology,
+                            onOpenTiposAntitipos = { viewModel.selectTab(AppTab.TIPOS_ANTITIPOS) },
                             modifier = contentModifier
                         )
 
@@ -411,6 +468,23 @@ fun RevelacionAppShell() {
                             onSelectSection = viewModel::selectHermeneuticsSection,
                             onOpenBibleReference = viewModel::openBibleReferenceFromHermeneutics,
                             onSendToNotes = viewModel::startNoteFromHermeneutics,
+                            onOpenTiposAntitipos = { viewModel.selectTab(AppTab.TIPOS_ANTITIPOS) },
+                            modifier = contentModifier
+                        )
+
+                        AppTab.TIPOS_ANTITIPOS -> TiposAntitiposScreen(
+                            query = typologyQuery,
+                            selectedCategory = selectedTypologyCategory,
+                            entries = typologyEntries,
+                            biblePreviewState = activeBiblePreviewState,
+                            onQueryChange = viewModel::updateTypologyQuery,
+                            onSelectCategory = viewModel::selectTypologyCategory,
+                            onClearFilters = viewModel::clearTypologyFilters,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromTypology,
+                            onSendReferenceToCompare = viewModel::openCompareReferenceFromTypology,
+                            onOpenStrongCode = viewModel::openStrongWithCode,
+                            onSendToNotes = viewModel::startNoteFromTypology,
+                            onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
 
@@ -448,8 +522,11 @@ fun RevelacionAppShell() {
                             selectedChapter = compareChapter,
                             selectedVerse = compareVerse,
                             maxVerseInChapter = compareMaxVerse,
+                            canGoPreviousVerse = canGoPreviousCompareVerse,
+                            canGoNextVerse = canGoNextCompareVerse,
                             availableVersions = compareAvailableVersions,
                             selectedVersionCodes = selectedCompareVersions,
+                            loadedVerseCountsByVersion = compareLoadedVerseCounts,
                             viewMode = compareViewMode,
                             highlightDifferences = highlightCompareDifferences,
                             comparedTranslations = comparedTranslations,
@@ -466,9 +543,25 @@ fun RevelacionAppShell() {
                             onHighlightDifferencesChange = viewModel::setHighlightCompareDifferences,
                             onInspectJsonFile = viewModel::inspectBibleJsonFile,
                             onAddVersion = viewModel::addCustomBibleVersion,
+                            onDeleteCustomVersion = viewModel::deleteCustomBibleVersion,
                             onStudyStrongCode = viewModel::openStrongWithCode,
+                            formatSingleTranslationForCopy = viewModel::formatSingleTranslationForCopy,
+                            onSendSingleTranslationToNotes = viewModel::startNoteFromSingleTranslation,
                             formatComparisonForCopy = viewModel::formatComparisonForCopy,
                             onSendToNotes = viewModel::startNoteFromComparison,
+                            onShowMessage = viewModel::showStatusMessage,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.REFERENCIAS_ARMONIAS -> ReferenciasArmoniasScreen(
+                            query = crossRefQuery,
+                            selectedCategory = selectedCrossRefCategory,
+                            entries = crossRefEntries,
+                            biblePreviewState = activeBiblePreviewState,
+                            onQueryChange = viewModel::updateCrossRefQuery,
+                            onSelectCategory = viewModel::selectCrossRefCategory,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromHarmony,
+                            onSendToNotes = viewModel::startNoteFromHarmony,
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
@@ -515,7 +608,7 @@ private fun ScrollableBottomNavigationBar(
 
     Surface(
         color = SlateSanctuary,
-        tonalElevation = 8.dp,
+        tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(

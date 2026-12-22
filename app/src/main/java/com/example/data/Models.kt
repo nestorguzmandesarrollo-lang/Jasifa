@@ -9,9 +9,11 @@ enum class AppTab(val route: String) {
     LOGOS("logos"),
     TEOLOGIA("teologia"),
     HERMENEUTICA("hermeneutica"),
+    TIPOS_ANTITIPOS("tipos_antitipos"),
     HEXEGESIS("hexegesis"),
     DICCIONARIO("diccionario"),
     COMPARAR_VERSICULO("comparar_versiculo"),
+    REFERENCIAS_ARMONIAS("referencias_armonias"),
     NOTAS("notas")
 }
 

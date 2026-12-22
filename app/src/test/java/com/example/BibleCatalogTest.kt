@@ -259,4 +259,376 @@ class BibleCatalogTest {
             ).isEmpty()
         )
     }
+
+    @Test
+    fun `cross references and harmonies catalog covers all 4 categories, parses every citation, and filters accurately`() {
+        val entries = com.example.data.CrossReferencesCatalog.defaultEntries
+        assertEquals(4, com.example.data.CrossReferenceCategory.entries.size)
+        com.example.data.CrossReferenceCategory.entries.forEach { cat ->
+            assertTrue(
+                "Missing entries for category ${cat.label}",
+                entries.any { it.category == cat }
+            )
+        }
+
+        entries.forEach { entry ->
+            assertTrue("Missing parallelRefs in ${entry.title}", entry.parallelRefs.isNotEmpty())
+            entry.allRefs.forEach { ref ->
+                val parsed = BibleCatalog.parsePassageStart(ref)
+                assertNotNull("Failed to parsePassageStart('$ref') in ${entry.title}", parsed)
+            }
+        }
+
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(entries, "espada", null)
+                .any { it.id == "palabra_viva_espada" }
+        )
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(entries, "pacto", null)
+                .any { it.id == "pacto_davidico" || it.id == "nuevo_pacto_corazon" }
+        )
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(entries, "multiplicacion", null)
+                .any { it.id == "alimentacion_cinco_mil" }
+        )
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(entries, "sermon", null)
+                .any { it.id == "sermon_del_monte_llanura" }
+        )
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(entries, "hebreos 4:12", null)
+                .any { it.id == "palabra_viva_espada" }
+        )
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(entries, "salmos 110", null)
+                .any { it.id == "mesias_sacerdote_melquisedec" }
+        )
+        assertTrue(
+            com.example.data.CrossReferencesCatalog.filter(
+                entries,
+                "david",
+                com.example.data.CrossReferenceCategory.REYES_Y_CRONICAS
+            ).all { it.category == com.example.data.CrossReferenceCategory.REYES_Y_CRONICAS }
+        )
+    }
+
+    @Test
+    fun `canonical verse counts cover all 1189 chapters and 31102 verses and contain all bundled rvr1909 verses`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BibleJsonRepository(context)
+        val rvr1909 = repo.loadFallbackRvr1909()
+
+        var totalChapters = 0
+        var totalVerses = 0
+        BibleCatalog.allBooks.forEach { spec ->
+            assertEquals(spec.chapterCount, com.example.data.BibleCanonVerseCounts.chapterCountFromCanon(spec.name))
+            totalChapters += spec.chapterCount
+            for (ch in 1..spec.chapterCount) {
+                val canonCount = BibleCatalog.verseCount(spec.name, ch)
+                val rvrChapter = rvr1909[spec.name]?.get(ch).orEmpty()
+                val rvrMaxVerse = rvrChapter.keys.maxOrNull() ?: 0
+                assertTrue("Bundled RVR1909 chapter missing at ${spec.name} $ch", rvrChapter.isNotEmpty())
+                assertTrue(
+                    "Canonical count $canonCount < RVR1909 max verse $rvrMaxVerse at ${spec.name} $ch",
+                    canonCount >= rvrMaxVerse
+                )
+                totalVerses += canonCount
+            }
+        }
+        assertEquals(1189, totalChapters)
+        assertEquals(31102, totalVerses)
+    }
+
+    @Test
+    fun `previousReference and nextReference navigate seamlessly across verses, chapters, and all 66 books`() {
+        assertNull(BibleCatalog.previousReference("Génesis", 1, 1))
+        assertEquals("Génesis", BibleCatalog.nextReference("Génesis", 1, 1)?.book)
+        assertEquals(2, BibleCatalog.nextReference("Génesis", 1, 1)?.verse)
+
+        val genEndNext = BibleCatalog.nextReference("Génesis", 50, 26)
+        assertEquals("Éxodo", genEndNext?.book)
+        assertEquals(1, genEndNext?.chapter)
+        assertEquals(1, genEndNext?.verse)
+
+        val matPrev = BibleCatalog.previousReference("Mateo", 1, 1)
+        assertEquals("Malaquías", matPrev?.book)
+        assertEquals(4, matPrev?.chapter)
+        assertEquals(6, matPrev?.verse)
+
+        val revPrev = BibleCatalog.previousReference("Apocalipsis", 1, 1)
+        assertEquals("Judas", revPrev?.book)
+        assertEquals(1, revPrev?.chapter)
+        assertEquals(25, revPrev?.verse)
+
+        assertNull(BibleCatalog.nextReference("Apocalipsis", 22, 21))
+    }
+
+    @Test
+    fun `BibleComparisonRepository indexes all default translations and handles partial local verses cleanly`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val jsonRepo = BibleJsonRepository(context)
+        val comparisonRepo = com.example.data.BibleComparisonRepository(jsonRepo)
+
+        val rvr1909Option = com.example.data.BibleVersionOption(
+            code = BibleJsonRepository.FALLBACK_CODE,
+            name = "Reina-Valera 1909",
+            description = "Offline",
+            assetFileName = "rvr1909.json"
+        )
+        comparisonRepo.ensureLoaded(BibleCatalog.defaultVersions + rvr1909Option)
+        val indexed = comparisonRepo.indexedVersions.value
+
+        assertTrue(indexed.containsKey("RVR1960"))
+        assertTrue(indexed.containsKey("NVI"))
+        assertTrue(indexed.containsKey("LBLA"))
+        assertTrue(indexed.containsKey("NTV"))
+        assertTrue(indexed.containsKey("DHH"))
+        assertTrue(indexed.containsKey("TLA"))
+        assertTrue(indexed.containsKey("RVR1909"))
+
+        // Hebreos 4:12 está en todas las traducciones de muestra y RVR1909
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1960", "Hebreos", 4, 12))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "NVI", "Hebreos", 4, 12))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1909", "Hebreos", 4, 12))
+
+        // Un capítulo sin JSON completo en NVI devuelve null sin inventar texto, mientras RVR1909 sí lo tiene (incluyendo Abdías 1:1 y Números 1:1)
+        assertNull(comparisonRepo.lookupVerse(indexed, "NVI", "Abdías", 1, 1))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1909", "Abdías", 1, 1))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1909", "Números", 1, 1))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1909", "Numeros", 1, 1))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1909", "NUM", 1, 1))
+        assertNotNull(comparisonRepo.lookupVerse(indexed, "RVR1909", "4", 1, 1))
+        assertEquals(21, comparisonRepo.chapterVerseCount(indexed, "Abdías", 1))
+    }
+
+    @Test
+    fun `bookNumber and normalizeBookName resolve accents, abbreviations, and numeric book codes`() {
+        assertEquals(4, BibleCatalog.bookNumber("Números"))
+        assertEquals(4, BibleCatalog.bookNumber("Numeros"))
+        assertEquals(4, BibleCatalog.bookNumber("num"))
+        assertEquals(4, BibleCatalog.bookNumber("4"))
+        assertEquals("Números", BibleCatalog.normalizeBookName("4"))
+        assertEquals("Números", BibleCatalog.normalizeBookName("numeros"))
+        assertEquals("Números", BibleCatalog.bookByNumber(4)?.name)
+    }
+
+    @Test
+    fun `BibleRemoteChapterProvider strips HTML cleanly and rejects DMCA ablated notices`() {
+        val sampleResponse = """
+            [
+              {"pk":1,"verse":1,"text":"Habló Jehová a Moisés<sup>[a]</sup> en el <i>desierto</i> de Sinaí,<br/>el día primero."},
+              {"pk":2,"verse":2,"text":"Tomad el censo &laquo;por familias&raquo;."}
+            ]
+        """.trimIndent()
+
+        val parsed = com.example.data.BibleRemoteChapterProvider.parseBollsChapterJson(sampleResponse)
+        assertEquals(2, parsed.size)
+        assertEquals("Habló Jehová a Moisés en el desierto de Sinaí, el día primero.", parsed[1])
+        assertEquals("Tomad el censo «por familias».", parsed[2])
+
+        val ablatedDmca = """
+            [
+              {"pk":1,"verse":1,"text":"Biblica, Inc. me prohibió usar la traducción NIV en Bolls.life."}
+            ]
+        """.trimIndent()
+        assertTrue(com.example.data.BibleRemoteChapterProvider.parseBollsChapterJson(ablatedDmca).isEmpty())
+    }
+
+    @Test
+    fun `BibleLocalDatabase shares synced chapters across both Biblia and Comparar repositories`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = com.example.data.BibleLocalDatabase(context)
+        db.saveChapterVerses(
+            versionCode = "RVR1960",
+            versionName = "Reina-Valera 1960",
+            bookNumber = 4,
+            chapter = 1,
+            verses = mapOf(1 to "Habló Jehová a Moisés en el desierto de Sinaí, en el tabernáculo de reunión.")
+        )
+
+        val repo = BibleJsonRepository(context)
+        repo.initializeUnifiedIndex(BibleCatalog.defaultVersions)
+        val comparisonRepo = com.example.data.BibleComparisonRepository(repo)
+
+        val fromCompare = comparisonRepo.lookupVerse(
+            repo.indexedVersions.value,
+            "RVR1960",
+            "Números",
+            1,
+            1
+        )
+        val fromBibliaLoad = repo.loadVersion(BibleCatalog.defaultVersions.first())["Números"]?.get(1)?.get(1)
+
+        assertEquals("Habló Jehová a Moisés en el desierto de Sinaí, en el tabernáculo de reunión.", fromCompare)
+        assertEquals(fromCompare, fromBibliaLoad)
+    }
+
+    @Test
+    fun `typology catalog covers all 5 categories, valid OT and NT citations in RVR1909, Strong links, and accent-insensitive search`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BibleJsonRepository(context)
+        val rvr1909 = repo.loadFallbackRvr1909()
+        val entries = com.example.data.BibleTypologyCatalog.entries
+
+        assertTrue(entries.size >= 15)
+        assertEquals(5, com.example.data.TypologyCategory.entries.size)
+        com.example.data.TypologyCategory.entries.forEach { cat ->
+            assertTrue(
+                "Missing entries for category ${cat.label}",
+                entries.any { it.category == cat }
+            )
+        }
+
+        assertTrue(entries.any { it.basisKind == com.example.data.TypologyBasisKind.EXPLICIT_TYPOLOGY })
+        assertTrue(entries.any { it.basisKind == com.example.data.TypologyBasisKind.THEMATIC_PARALLEL })
+
+        entries.forEach { entry ->
+            assertTrue("Missing OT refs in ${entry.id}", entry.typeRefs.isNotEmpty())
+            assertTrue("Missing NT refs in ${entry.id}", entry.antitypeRefs.isNotEmpty())
+            entry.allRefs.forEach { ref ->
+                val parsed = BibleCatalog.parsePassageStart(ref)
+                assertNotNull("Failed to parsePassageStart('$ref') in ${entry.id}", parsed)
+                val vNum = parsed!!.verse ?: 1
+                assertNotNull(
+                    "Missing RVR1909 verse for '$ref' in ${entry.id}",
+                    rvr1909[parsed.book]?.get(parsed.chapter)?.get(vNum)
+                )
+            }
+            entry.strongCodes.forEach { code ->
+                assertTrue(
+                    "Strong code $code in ${entry.id} missing from StrongLexicon",
+                    com.example.data.StrongLexicon.entries.any { it.code == code }
+                )
+            }
+        }
+
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter("mana", null)
+                .any { it.id == "mana_pan_de_vida" }
+        )
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter("adan", null)
+                .any { it.id == "adan_cristo" }
+        )
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter("exodo 12", null)
+                .any { it.id == "cordero_pascual_cristo" }
+        )
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter("juan 1:29", null)
+                .any { it.id == "cordero_pascual_cristo" }
+        )
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter("hebreos", null).size >= 4
+        )
+        assertTrue(
+            com.example.data.StrongLexicon.search("G5179", null).any { it.code == "G5179" }
+        )
+        assertTrue(
+            com.example.data.StrongLexicon.search("G499", null).any { it.code == "G499" }
+        )
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter(
+                "melquisedec",
+                com.example.data.TypologyCategory.PERSONAS
+            ).single().id == "melquisedec_sumo_sacerdote"
+        )
+        assertTrue(
+            com.example.data.BibleTypologyCatalog.filter("inexistente_xyz", null).isEmpty()
+        )
+    }
+
+    @Test
+    fun `SearchTextUtils normalizes accents, whitespace, combining marks, and computes exact highlight spans`() {
+        val utils = com.example.data.SearchTextUtils
+        assertEquals("expiacion senor jesus", utils.normalizeForSearch("  Expiación   SEÑOR  Jesús  "))
+        assertEquals("abrahan", utils.normalizeSingleWord("¡Abrahán!"))
+        assertEquals("espada", utils.normalizeForSearch("e\u0301spada"))
+
+        val style = androidx.compose.ui.text.SpanStyle(
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+        )
+        val highlighted = utils.buildHighlightedText(
+            text = "Porque la Palabra de Dios es viva, y la palabra permanece.",
+            rawQuery = "palábra",
+            highlightStyle = style
+        )
+        assertEquals(2, highlighted.spanStyles.size)
+        assertEquals("Palabra", highlighted.text.substring(highlighted.spanStyles[0].start, highlighted.spanStyles[0].end))
+        assertEquals("palabra", highlighted.text.substring(highlighted.spanStyles[1].start, highlighted.spanStyles[1].end))
+
+        // Ruta Unicode con marcas combinantes NFD
+        val nfdHighlighted = utils.buildHighlightedText(
+            text = "El maná del cielo",
+            rawQuery = "mana",
+            highlightStyle = style
+        )
+        assertEquals(1, nfdHighlighted.spanStyles.size)
+        assertEquals("maná", nfdHighlighted.text.substring(nfdHighlighted.spanStyles[0].start, nfdHighlighted.spanStyles[0].end))
+    }
+
+    @Test
+    fun `BibleJsonRepository searchVerses uses cached index across 66 books without blocking`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BibleJsonRepository(context)
+        val rvr1909 = repo.loadFallbackRvr1909()
+
+        val results = repo.searchVerses(
+            activeVersionCode = BibleJsonRepository.FALLBACK_CODE,
+            activeMap = rvr1909,
+            fallbackMap = emptyMap(),
+            rawQuery = "espada de dos filos"
+        )
+        assertTrue(results.isNotEmpty())
+        assertTrue(results.any { it.book == "Hebreos" && it.chapter == 4 && it.verse == 12 })
+
+        // La segunda consulta reutiliza el snapshot precalculado en memoria (incluye acento circunflejo Melchîsedec)
+        val secondResults = repo.searchVerses(
+            activeVersionCode = BibleJsonRepository.FALLBACK_CODE,
+            activeMap = rvr1909,
+            fallbackMap = emptyMap(),
+            rawQuery = "melchisedec"
+        )
+        assertTrue(secondResults.any { it.book == "Hebreos" })
+    }
+
+    @Test
+    fun `RevelacionViewModel preserves tab, Bible position, and Compare selection in SavedStateHandle`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        vm1.selectTab(com.example.data.AppTab.COMPARAR_VERSICULO)
+        vm1.selectCompareBook("Salmos")
+        vm1.selectCompareChapter(23)
+        vm1.selectCompareVerse(1)
+        vm1.setCompareViewMode(com.example.data.CompareViewMode.PARALLEL)
+        vm1.setHighlightCompareDifferences(false)
+        vm1.selectBook("Romanos")
+        vm1.selectChapter(8)
+
+        // Simula recreación manteniendo el SavedStateHandle
+        val vm2 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.COMPARAR_VERSICULO, vm2.activeTab.value)
+        assertEquals("Salmos", vm2.compareBook.value)
+        assertEquals(23, vm2.compareChapter.value)
+        assertEquals(1, vm2.compareVerse.value)
+        assertEquals(com.example.data.CompareViewMode.PARALLEL, vm2.compareViewMode.value)
+        assertFalse(vm2.highlightCompareDifferences.value)
+        assertEquals("Romanos", vm2.selectedBook.value)
+        assertEquals(8, vm2.selectedChapter.value)
+    }
 }

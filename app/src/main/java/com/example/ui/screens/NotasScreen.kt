@@ -56,6 +56,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.SearchTextUtils
 import com.example.data.StudyNote
 import com.example.data.UiState
 import com.example.ui.NoteDraft
@@ -66,9 +67,6 @@ import com.example.ui.theme.RevelationGold
 import com.example.ui.theme.SlateSanctuary
 import com.example.ui.theme.StoneAltar
 import com.example.ui.theme.StoneElevated
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -112,9 +110,10 @@ fun NotasScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Barra principal con los 4 botones: Nuevo, Guardar, Editar, Exportar
-        item {
+        item(contentType = "notas_toolbar") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SlateSanctuary),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.4f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -242,10 +241,11 @@ fun NotasScreen(
         }
 
         // Editor de nota
-        item {
+        item(contentType = "notas_editor") {
             AnimatedVisibility(visible = isEditorOpen) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = StoneAltar),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.45f)),
                     shape = MaterialTheme.shapes.large
                 ) {
@@ -322,7 +322,7 @@ fun NotasScreen(
         // Lista en tiempo real desde Cloud Firestore (notas_estudio)
         when (notesState) {
             is UiState.Loading -> {
-                item {
+                item(contentType = "notas_loading") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -335,7 +335,7 @@ fun NotasScreen(
             }
 
             is UiState.Error -> {
-                item {
+                item(contentType = "notas_error") {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = MaterialTheme.shapes.medium,
@@ -368,7 +368,7 @@ fun NotasScreen(
 
             is UiState.Success -> {
                 if (notesState.data.isEmpty()) {
-                    item {
+                    item(contentType = "notas_empty") {
                         Surface(
                             color = SlateSanctuary,
                             shape = MaterialTheme.shapes.large,
@@ -402,7 +402,11 @@ fun NotasScreen(
                         }
                     }
                 } else {
-                    items(notesState.data, key = { it.id }) { note ->
+                    items(
+                        items = notesState.data,
+                        key = { it.id },
+                        contentType = { "note_card" }
+                    ) { note ->
                         val isSelected = note.id == (selectedNoteId ?: notesState.data.firstOrNull()?.id)
                         SavedNoteCard(
                             note = note,
@@ -411,8 +415,7 @@ fun NotasScreen(
                             onEdit = { onEditNote(note) },
                             onExport = {
                                 onSelectNote(note)
-                                val dateStr = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-                                    .format(Date(note.fechaActualizacion.takeIf { it > 0L } ?: System.currentTimeMillis()))
+                                val dateStr = SearchTextUtils.formatNoteFullDate(note.fechaActualizacion)
                                 val text = buildString {
                                     appendLine("JASIFÁ · NOTA DE ESTUDIO")
                                     appendLine("Título: ${note.titulo}")
@@ -470,8 +473,7 @@ private fun SavedNoteCard(
 ) {
     val dateLabel = remember(note.fechaActualizacion) {
         if (note.fechaActualizacion > 0L) {
-            SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault())
-                .format(Date(note.fechaActualizacion))
+            SearchTextUtils.formatNoteShortDate(note.fechaActualizacion)
         } else {
             "Reciente"
         }
@@ -481,6 +483,7 @@ private fun SavedNoteCard(
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) StoneElevated else StoneAltar
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             width = if (isSelected) 1.4.dp else 1.dp,
             color = if (isSelected) RevelationGold else MaterialTheme.colorScheme.outlineVariant

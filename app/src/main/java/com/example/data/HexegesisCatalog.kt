@@ -126,23 +126,30 @@ object HexegesisCatalog {
         )
     )
 
-    fun filter(query: String, selectedStepId: String?): List<HexegesisStep> {
-        val base = if (selectedStepId != null) {
-            steps.filter { it.id == selectedStepId }
-        } else {
-            steps
+    private val indexedSteps: List<Pair<HexegesisStep, String>> by lazy {
+        steps.map { step ->
+            val blob = SearchTextUtils.normalizeForSearch(
+                buildString {
+                    append(step.title).append(' ')
+                    append(step.subtitle).append(' ')
+                    append(step.summary).append(' ')
+                    step.keyPoints.forEach { append(it).append(' ') }
+                    step.bibleRefs.forEach { append(it).append(' ') }
+                    step.keywords.forEach { append(it).append(' ') }
+                }
+            )
+            step to blob
         }
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return base
+    }
 
-        val normQuery = BibleCatalog.normalizeText(trimmed)
-        return base.filter { step ->
-            BibleCatalog.normalizeText(step.title).contains(normQuery) ||
-                BibleCatalog.normalizeText(step.subtitle).contains(normQuery) ||
-                BibleCatalog.normalizeText(step.summary).contains(normQuery) ||
-                step.keyPoints.any { BibleCatalog.normalizeText(it).contains(normQuery) } ||
-                step.bibleRefs.any { BibleCatalog.normalizeText(it).contains(normQuery) } ||
-                step.keywords.any { BibleCatalog.normalizeText(it).contains(normQuery) }
+    fun filter(query: String, selectedStepId: String?): List<HexegesisStep> {
+        val normQuery = SearchTextUtils.normalizeForSearch(query)
+        if (normQuery.isEmpty() && selectedStepId == null) return steps
+        if (normQuery.isEmpty()) return steps.filter { it.id == selectedStepId }
+
+        return indexedSteps.mapNotNull { (step, blob) ->
+            val matchesStep = selectedStepId == null || step.id == selectedStepId
+            if (matchesStep && blob.contains(normQuery)) step else null
         }
     }
 }

@@ -25,8 +25,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,6 +41,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,16 +50,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.BibleDictionaryCatalog
 import com.example.data.BibleDictionaryEntry
 import com.example.data.DictionaryCategory
-import java.text.Normalizer
+import com.example.ui.components.CompactGoldPillChip
+import com.example.ui.components.rememberHighlightedText
 
 private val DictNightBg = Color(0xFF0A111A)
 private val DictCardBg = Color(0xFF131E2C)
@@ -68,6 +65,18 @@ private val DictGold = Color(0xFFF3C669)
 private val DictGoldDeep = Color(0xFFD4A349)
 private val DictTextPrimary = Color(0xFFF5F2EB)
 private val DictTextSecondary = Color(0xFFA0AEC0)
+
+private val DictTitleHighlightStyle = SpanStyle(
+    background = DictGold,
+    color = DictNightBg,
+    fontWeight = FontWeight.ExtraBold
+)
+
+private val DictBodyHighlightStyle = SpanStyle(
+    background = DictGold.copy(alpha = 0.28f),
+    color = DictGold,
+    fontWeight = FontWeight.Bold
+)
 
 private val AlphabetLetters = ('A'..'Z').toList()
 
@@ -98,9 +107,10 @@ fun DiccionarioBiblicoScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Encabezado con título exacto "Diccionario Biblico"
-        item {
+        item(contentType = "dict_header") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = DictCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, DictGold.copy(alpha = 0.45f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -149,7 +159,7 @@ fun DiccionarioBiblicoScreen(
         }
 
         // Buscador en tiempo real + contador + filtros de categoría + fila A–Z
-        item {
+        item(contentType = "dict_controls") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query,
@@ -201,7 +211,7 @@ fun DiccionarioBiblicoScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    item {
+                    item(contentType = "dict_cat_chip") {
                         val selectedAll = selectedCategory == null
                         FilterChip(
                             selected = selectedAll,
@@ -228,7 +238,11 @@ fun DiccionarioBiblicoScreen(
                         )
                     }
 
-                    items(DictionaryCategory.entries, key = { it.name }) { category ->
+                    items(
+                        items = DictionaryCategory.entries,
+                        key = { it.name },
+                        contentType = { "dict_cat_chip" }
+                    ) { category ->
                         val isSelected = selectedCategory == category
                         FilterChip(
                             selected = isSelected,
@@ -266,7 +280,7 @@ fun DiccionarioBiblicoScreen(
                             .fillMaxWidth()
                             .testTag("diccionario_alphabet_row")
                     ) {
-                        item {
+                        item(contentType = "dict_letter_chip") {
                             val allLettersSelected = selectedLetter == null
                             FilterChip(
                                 selected = allLettersSelected,
@@ -293,7 +307,11 @@ fun DiccionarioBiblicoScreen(
                             )
                         }
 
-                        items(AlphabetLetters, key = { it.code }) { letter ->
+                        items(
+                            items = AlphabetLetters,
+                            key = { it.code },
+                            contentType = { "dict_letter_chip" }
+                        ) { letter ->
                             val isSelected = selectedLetter == letter
                             val hasEntries = letter in availableLetters
                             FilterChip(
@@ -345,7 +363,7 @@ fun DiccionarioBiblicoScreen(
         }
 
         if (entries.isEmpty()) {
-            item {
+            item(contentType = "dict_empty") {
                 Surface(
                     color = DictCardBg,
                     shape = MaterialTheme.shapes.large,
@@ -387,7 +405,11 @@ fun DiccionarioBiblicoScreen(
                 }
             }
         } else {
-            items(entries, key = { it.id }) { entry ->
+            items(
+                items = entries,
+                key = { it.id },
+                contentType = { "dict_card" }
+            ) { entry ->
                 DictionaryEntryCard(
                     entry = entry,
                     highlightQuery = trimmedQuery,
@@ -426,6 +448,7 @@ private fun DictionaryEntryCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = DictCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large,
         modifier = Modifier
@@ -445,10 +468,10 @@ private fun DictionaryEntryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = buildHighlightedDictText(
+                    text = rememberHighlightedText(
                         text = entry.term,
                         rawQuery = highlightQuery,
-                        baseColor = DictGold
+                        highlightStyle = DictTitleHighlightStyle
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
@@ -494,29 +517,14 @@ private fun DictionaryEntryCard(
 
                         val strongCode = entry.strongCode
                         if (!strongCode.isNullOrBlank()) {
-                            AssistChip(
+                            CompactGoldPillChip(
+                                label = "Strong $strongCode",
+                                leadingIcon = Icons.Rounded.Translate,
+                                fontWeight = FontWeight.Bold,
                                 onClick = { onOpenStrongCode(strongCode) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Translate,
-                                        contentDescription = null,
-                                        tint = DictGold,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = "Strong $strongCode",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = DictGold,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                },
-                                colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = DictCardBg,
-                                    labelColor = DictGold
-                                ),
-                                border = BorderStroke(1.dp, DictGold.copy(alpha = 0.6f)),
+                                containerColor = DictCardBg,
+                                contentColor = DictGold,
+                                borderColor = DictGold.copy(alpha = 0.6f),
                                 modifier = Modifier.testTag("diccionario_strong_${entry.id}_$strongCode")
                             )
                         }
@@ -526,10 +534,10 @@ private fun DictionaryEntryCard(
 
             // Definición con resaltado dorado
             Text(
-                text = buildHighlightedDictText(
+                text = rememberHighlightedText(
                     text = entry.definition,
                     rawQuery = highlightQuery,
-                    baseColor = DictTextPrimary
+                    highlightStyle = DictBodyHighlightStyle
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = DictTextPrimary
@@ -548,30 +556,17 @@ private fun DictionaryEntryCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         entry.bibleRefs.forEach { ref ->
-                            AssistChip(
-                                onClick = { onOpenBibleReference(ref) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                        contentDescription = null,
-                                        tint = DictGold,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = ref,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = DictGold
-                                    )
-                                },
-                                colors = AssistChipDefaults.assistChipColors(
+                            key(ref) {
+                                CompactGoldPillChip(
+                                    label = ref,
+                                    leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                                    onClick = { onOpenBibleReference(ref) },
                                     containerColor = DictNightBg,
-                                    labelColor = DictGold
-                                ),
-                                border = BorderStroke(1.dp, DictGold.copy(alpha = 0.6f)),
-                                modifier = Modifier.testTag("diccionario_ref_${entry.id}_$ref")
-                            )
+                                    contentColor = DictGold,
+                                    borderColor = DictGold.copy(alpha = 0.6f),
+                                    modifier = Modifier.testTag("diccionario_ref_${entry.id}_$ref")
+                                )
+                            }
                         }
                     }
                 }
@@ -623,74 +618,6 @@ private fun DictionaryEntryCard(
                     )
                 }
             }
-        }
-    }
-}
-
-private fun buildHighlightedDictText(
-    text: String,
-    rawQuery: String,
-    baseColor: Color
-): AnnotatedString {
-    val query = rawQuery.trim()
-    if (query.isEmpty()) return AnnotatedString(text)
-
-    val normQuery = BibleDictionaryCatalog.normalizeForSearch(query)
-    if (normQuery.isEmpty()) return AnnotatedString(text)
-
-    val origIndices = ArrayList<Int>(text.length)
-    val normBuilder = StringBuilder(text.length)
-    text.forEachIndexed { idx, ch ->
-        val decomposed = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
-        for (dc in decomposed) {
-            if (Character.getType(dc) != Character.NON_SPACING_MARK.toInt()) {
-                normBuilder.append(dc.lowercaseChar())
-                origIndices.add(idx)
-            }
-        }
-    }
-    val normText = normBuilder.toString()
-
-    return buildAnnotatedString {
-        var cursorOrig = 0
-        var searchStart = 0
-        while (searchStart < normText.length) {
-            val matchNormIdx = normText.indexOf(normQuery, startIndex = searchStart)
-            if (matchNormIdx < 0) break
-
-            val origStart = origIndices[matchNormIdx]
-            val matchNormEnd = matchNormIdx + normQuery.length - 1
-            val origEndExclusive = if (matchNormEnd + 1 < origIndices.size) {
-                origIndices[matchNormEnd + 1]
-            } else {
-                text.length
-            }
-
-            if (origStart > cursorOrig) {
-                append(text.substring(cursorOrig, origStart))
-            }
-            withStyle(
-                if (baseColor == DictGold) {
-                    SpanStyle(
-                        background = DictGold,
-                        color = DictNightBg,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                } else {
-                    SpanStyle(
-                        background = DictGold.copy(alpha = 0.28f),
-                        color = DictGold,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            ) {
-                append(text.substring(origStart, origEndExclusive))
-            }
-            cursorOrig = origEndExclusive
-            searchStart = matchNormIdx + normQuery.length
-        }
-        if (cursorOrig < text.length) {
-            append(text.substring(cursorOrig))
         }
     }
 }

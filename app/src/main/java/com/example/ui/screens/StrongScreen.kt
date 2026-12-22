@@ -21,8 +21,6 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,6 +36,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.StrongEntry
 import com.example.data.StrongLanguage
+import com.example.ui.components.CompactGoldPillChip
 import com.example.ui.theme.AmberContainer
 import com.example.ui.theme.CelestialMistDark
 import com.example.ui.theme.DeepBurnishedGold
@@ -83,9 +83,10 @@ fun StrongScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
+        item(contentType = "strong_header") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = SlateSanctuary),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.35f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -192,18 +193,18 @@ fun StrongScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         quickStrongCodes.forEach { (code, label) ->
-                            AssistChip(
-                                onClick = {
-                                    onLanguageChange(null)
-                                    onQueryChange(code)
-                                },
-                                label = { Text(label) },
-                                colors = AssistChipDefaults.assistChipColors(
+                            key(code) {
+                                CompactGoldPillChip(
+                                    label = label,
+                                    onClick = {
+                                        onLanguageChange(null)
+                                        onQueryChange(code)
+                                    },
                                     containerColor = StoneAltar,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                            )
+                                    contentColor = MaterialTheme.colorScheme.onSurface,
+                                    borderColor = MaterialTheme.colorScheme.outlineVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -211,7 +212,7 @@ fun StrongScreen(
         }
 
         if (entries.isEmpty()) {
-            item {
+            item(contentType = "strong_empty") {
                 Surface(
                     color = SlateSanctuary,
                     shape = MaterialTheme.shapes.large,
@@ -227,7 +228,11 @@ fun StrongScreen(
                 }
             }
         } else {
-            items(entries, key = { it.code }) { entry ->
+            items(
+                items = entries,
+                key = { it.code },
+                contentType = { "strong_card" }
+            ) { entry ->
                 StrongEntryCard(
                     entry = entry,
                     onSaveToNote = { onSaveEntryToNote(entry) }
@@ -245,6 +250,7 @@ private fun StrongEntryCard(
     val badgeBg = if (entry.language == StrongLanguage.HEBREW) AmberContainer else CelestialMistDark
     Card(
         colors = CardDefaults.cardColors(containerColor = StoneAltar),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large,
         modifier = Modifier

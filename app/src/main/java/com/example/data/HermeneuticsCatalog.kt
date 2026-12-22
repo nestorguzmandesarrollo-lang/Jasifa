@@ -119,23 +119,30 @@ object HermeneuticsCatalog {
         )
     )
 
-    fun filter(query: String, selectedSectionId: String?): List<HermeneuticsSection> {
-        val base = if (selectedSectionId != null) {
-            sections.filter { it.id == selectedSectionId }
-        } else {
-            sections
+    private val indexedSections: List<Pair<HermeneuticsSection, String>> by lazy {
+        sections.map { section ->
+            val blob = SearchTextUtils.normalizeForSearch(
+                buildString {
+                    append(section.title).append(' ')
+                    append(section.subtitle).append(' ')
+                    append(section.summary).append(' ')
+                    section.keyPoints.forEach { append(it).append(' ') }
+                    section.bibleRefs.forEach { append(it).append(' ') }
+                    section.keywords.forEach { append(it).append(' ') }
+                }
+            )
+            section to blob
         }
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return base
+    }
 
-        val normQuery = BibleCatalog.normalizeText(trimmed)
-        return base.filter { section ->
-            BibleCatalog.normalizeText(section.title).contains(normQuery) ||
-                BibleCatalog.normalizeText(section.subtitle).contains(normQuery) ||
-                BibleCatalog.normalizeText(section.summary).contains(normQuery) ||
-                section.keyPoints.any { BibleCatalog.normalizeText(it).contains(normQuery) } ||
-                section.bibleRefs.any { BibleCatalog.normalizeText(it).contains(normQuery) } ||
-                section.keywords.any { BibleCatalog.normalizeText(it).contains(normQuery) }
+    fun filter(query: String, selectedSectionId: String?): List<HermeneuticsSection> {
+        val normQuery = SearchTextUtils.normalizeForSearch(query)
+        if (normQuery.isEmpty() && selectedSectionId == null) return sections
+        if (normQuery.isEmpty()) return sections.filter { it.id == selectedSectionId }
+
+        return indexedSections.mapNotNull { (section, blob) ->
+            val matchesSection = selectedSectionId == null || section.id == selectedSectionId
+            if (matchesSection && blob.contains(normQuery)) section else null
         }
     }
 }

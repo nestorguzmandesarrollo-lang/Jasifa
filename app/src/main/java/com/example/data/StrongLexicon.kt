@@ -357,25 +357,171 @@ object StrongLexicon {
             definition = "Luz física y espiritual, iluminación divina, claridad y salvación.",
             usageExample = "Primera palabra creadora en Génesis 1:3 y luz en el sendero en Salmos 119:105.",
             keyVerseRef = "Génesis 1:3 · Salmos 119:105"
+        ),
+        StrongEntry(
+            code = "G5179",
+            language = StrongLanguage.GREEK,
+            originalWord = "τύπος",
+            transliteration = "týpos",
+            pronunciation = "tý-pos",
+            rootInfo = "De τύπτω (týptō = golpear, dejar marca o molde).",
+            definition = "Figura, molde, modelo profético o tipo del Antiguo Testamento que prefigura una realidad futura en Cristo.",
+            usageExample = "Romanos 5:14 llama a Adán figura (týpos) del que había de venir; 1 Corintios 10:6 aplica los hechos de Israel como figuras.",
+            keyVerseRef = "Romanos 5:14 · 1 Corintios 10:6"
+        ),
+        StrongEntry(
+            code = "G499",
+            language = StrongLanguage.GREEK,
+            originalWord = "ἀντίτυπον",
+            transliteration = "antítypon",
+            pronunciation = "an-tí-ty-pon",
+            rootInfo = "De G473 (ἀντί = correspondiente a) y G5179 (τύπος = molde, figura).",
+            definition = "Antitipo, correspondencia o realidad espiritual que responde a un tipo previo (o copia terrenal de un modelo celestial).",
+            usageExample = "1 Pedro 3:21 usa antítypon para la salvación que corresponde al arca de Noé; Hebreos 9:24 lo aplica al santuario terrenal como figura del celestial.",
+            keyVerseRef = "1 Pedro 3:21 · Hebreos 9:24"
+        ),
+        StrongEntry(
+            code = "G4639",
+            language = StrongLanguage.GREEK,
+            originalWord = "σκιά",
+            transliteration = "skiá",
+            pronunciation = "ski-á",
+            rootInfo = "Sustantivo primario que designa la sombra proyectada por un cuerpo sólido.",
+            definition = "Sombra proyectada, bosquejo profético de los bienes espirituales cuya sustancia real es Cristo.",
+            usageExample = "Hebreos 10:1 y Colosenses 2:17 describen las ceremonias de la ley como sombra de lo por venir.",
+            keyVerseRef = "Hebreos 10:1 · Colosenses 2:17"
+        ),
+        StrongEntry(
+            code = "G3957",
+            language = StrongLanguage.GREEK,
+            originalWord = "πάσχα",
+            transliteration = "páscha",
+            pronunciation = "pás-ja",
+            rootInfo = "Transliteración griega del hebreo H6453 (פֶּסַח, pesaḥ = pasar por alto).",
+            definition = "La fiesta de la Pascua, el cordero pascual sacrificado y Cristo mismo como nuestra Pascua.",
+            usageExample = "1 Corintios 5:7 declara: «Nuestra pascua, que es Cristo, ya fue sacrificada por nosotros».",
+            keyVerseRef = "1 Corintios 5:7 · Lucas 22:15"
+        ),
+        StrongEntry(
+            code = "G286",
+            language = StrongLanguage.GREEK,
+            originalWord = "ἀμνός",
+            transliteration = "amnós",
+            pronunciation = "am-nós",
+            rootInfo = "Sustantivo primario para cordero joven sin tacha.",
+            definition = "Cordero de sacrificio puro e inocente; título sacrificial de Jesucristo.",
+            usageExample = "Juan 1:29 («He aquí el Cordero de Dios») y 1 Pedro 1:19 («como de un cordero sin mancha»).",
+            keyVerseRef = "Juan 1:29 · 1 Pedro 1:19"
+        ),
+        StrongEntry(
+            code = "G749",
+            language = StrongLanguage.GREEK,
+            originalWord = "ἀρχιερεύς",
+            transliteration = "archiereús",
+            pronunciation = "ar-ji-e-reús",
+            rootInfo = "De ἀρχή (archḗ = principal) y ἱερεύς (hiereús = sacerdote).",
+            definition = "Sumo Sacerdote, mediador supremo encargado de ofrecer expiación en el lugar santísimo.",
+            usageExample = "Hebreos 4:14 y 9:11 presentan a Jesús como el gran Sumo Sacerdote de los bienes venideros.",
+            keyVerseRef = "Hebreos 4:14 · Hebreos 9:11"
+        ),
+        StrongEntry(
+            code = "G4073",
+            language = StrongLanguage.GREEK,
+            originalWord = "πέτρα",
+            transliteration = "pétra",
+            pronunciation = "pé-tra",
+            rootInfo = "Sustantivo que designa una masa rocosa sólida o peña firme.",
+            definition = "Peña maciza, roca inamovible, fundamento firme.",
+            usageExample = "En 1 Corintios 10:4 Pablo declara respecto a Israel en el desierto: «y la roca era Cristo».",
+            keyVerseRef = "1 Corintios 10:4 · Mateo 16:18"
+        ),
+        StrongEntry(
+            code = "H6453",
+            language = StrongLanguage.HEBREW,
+            originalWord = "פֶּסַח",
+            transliteration = "pesaḥ",
+            pronunciation = "pé-saj",
+            rootInfo = "De H6452 (פָּסַח = pasar por alto, librar con compasión).",
+            definition = "Pascua, sacrificio del cordero cuya sangre en los dinteles protegió a Israel del juicio.",
+            usageExample = "Instituida en Éxodo 12:11-27 como memorial perpetuo de redención.",
+            keyVerseRef = "Éxodo 12:11 · Éxodo 12:27"
+        ),
+        StrongEntry(
+            code = "H4478",
+            language = StrongLanguage.HEBREW,
+            originalWord = "מָן",
+            transliteration = "mān",
+            pronunciation = "man",
+            rootInfo = "Relacionado con la pregunta «¿Qué es esto?» (mān hûʾ, Éxodo 16:15).",
+            definition = "Maná, el pan sobrenatural enviado del cielo cada mañana para sostener a Israel en el desierto.",
+            usageExample = "Éxodo 16:15 y Salmos 78:24 («trigo de los cielos»), prefiguración del Pan de vida en Juan 6.",
+            keyVerseRef = "Éxodo 16:15 · Deuteronomio 8:3"
+        ),
+        StrongEntry(
+            code = "H3727",
+            language = StrongLanguage.HEBREW,
+            originalWord = "כַּפֹּרֶת",
+            transliteration = "kappōreṯ",
+            pronunciation = "ka-pó-ret",
+            rootInfo = "De H3722 (כָּפַר, kāpar = cubrir, expiar, hacer propiciación).",
+            definition = "Propiciatorio, cubierta de oro puro sobre el arca del pacto rociada con sangre en el Día de la Expiación.",
+            usageExample = "Levítico 16:14-15 y su cumplimiento en Cristo como propiciación (hilastḗrion) en Romanos 3:25.",
+            keyVerseRef = "Levítico 16:15 · Éxodo 25:17"
+        ),
+        StrongEntry(
+            code = "H3548",
+            language = StrongLanguage.HEBREW,
+            originalWord = "כֹּהֵן",
+            transliteration = "kōhēn",
+            pronunciation = "ko-hén",
+            rootInfo = "Participio activo de כָּהַן (kāhan = ministrar como sacerdote).",
+            definition = "Sacerdote consagrado para representar al pueblo delante de Dios mediante ofrendas e intercesión.",
+            usageExample = "Aplicado a Melquisedec en Génesis 14:18 y Salmos 110:4, fundamento del sacerdocio eterno de Cristo.",
+            keyVerseRef = "Génesis 14:18 · Salmos 110:4"
         )
     )
 
+    private data class IndexedStrongEntry(
+        val entry: StrongEntry,
+        val codeNorm: String,
+        val codeNumNorm: String,
+        val searchableBlob: String
+    )
+
+    private val indexedEntries: List<IndexedStrongEntry> by lazy {
+        entries.map { entry ->
+            IndexedStrongEntry(
+                entry = entry,
+                codeNorm = SearchTextUtils.normalizeForSearch(entry.code),
+                codeNumNorm = SearchTextUtils.normalizeForSearch(entry.code.drop(1)),
+                searchableBlob = SearchTextUtils.normalizeForSearch(
+                    "${entry.code} ${entry.transliteration} ${entry.pronunciation} " +
+                        "${entry.rootInfo} ${entry.definition} ${entry.usageExample} ${entry.keyVerseRef}"
+                )
+            )
+        }
+    }
+
     fun search(query: String, languageFilter: StrongLanguage?): List<StrongEntry> {
         val trimmed = query.trim()
-        val normalizedNumeric = trimmed.removePrefix("#").trim()
-        return entries.filter { entry ->
-            val matchesLang = languageFilter == null || entry.language == languageFilter
-            if (!matchesLang) return@filter false
-            if (trimmed.isEmpty()) return@filter true
+        if (trimmed.isEmpty()) {
+            return if (languageFilter == null) entries else entries.filter { it.language == languageFilter }
+        }
 
-            val codeNum = entry.code.drop(1)
-            entry.code.contains(normalizedNumeric, ignoreCase = true) ||
-                codeNum.equals(normalizedNumeric, ignoreCase = true) ||
-                entry.transliteration.contains(trimmed, ignoreCase = true) ||
-                entry.originalWord.contains(trimmed, ignoreCase = true) ||
-                entry.definition.contains(trimmed, ignoreCase = true) ||
-                entry.usageExample.contains(trimmed, ignoreCase = true) ||
-                entry.keyVerseRef.contains(trimmed, ignoreCase = true)
+        val normQuery = SearchTextUtils.normalizeForSearch(trimmed)
+        val normalizedNumeric = SearchTextUtils.normalizeForSearch(trimmed.removePrefix("#"))
+
+        return indexedEntries.mapNotNull { indexed ->
+            val entry = indexed.entry
+            val matchesLang = languageFilter == null || entry.language == languageFilter
+            if (!matchesLang) return@mapNotNull null
+
+            val matches = (normalizedNumeric.isNotEmpty() &&
+                (indexed.codeNorm.contains(normalizedNumeric) || indexed.codeNumNorm == normalizedNumeric)) ||
+                (normQuery.isNotEmpty() && indexed.searchableBlob.contains(normQuery)) ||
+                entry.originalWord.contains(trimmed, ignoreCase = true)
+
+            if (matches) entry else null
         }
     }
 }

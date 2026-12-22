@@ -28,9 +28,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,12 +40,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.HermeneuticsCatalog
 import com.example.data.HermeneuticsSection
+import com.example.ui.components.CompactGoldPillChip
 
 private val HermNightBg = Color(0xFF0A111A)
 private val HermCardBg = Color(0xFF131E2C)
@@ -76,6 +78,7 @@ fun HermeneuticaScreen(
     onSelectSection: (String?) -> Unit,
     onOpenBibleReference: (String) -> Unit,
     onSendToNotes: (HermeneuticsSection) -> Unit,
+    onOpenTiposAntitipos: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var expandedIds by remember { mutableStateOf(setOf("principios_fundamentales")) }
@@ -86,9 +89,10 @@ fun HermeneuticaScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Encabezado y tarjeta introductoria
-        item {
+        item(contentType = "hermeneutica_header") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = HermCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, HermGold.copy(alpha = 0.45f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -138,12 +142,35 @@ fun HermeneuticaScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = HermTextPrimary
                     )
+
+                    OutlinedButton(
+                        onClick = onOpenTiposAntitipos,
+                        border = BorderStroke(1.dp, HermGold.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = HermNightBg,
+                            contentColor = HermGold
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("hermeneutica_open_tipos_antitipos")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Explorar: Tipos y Antitipos de la Biblia",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
 
         // Buscador en tiempo real + chips de los 5 bloques
-        item {
+        item(contentType = "hermeneutica_controls") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query,
@@ -191,7 +218,7 @@ fun HermeneuticaScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    item {
+                    item(contentType = "hermeneutica_filter_chip") {
                         val selectedAll = selectedSectionId == null
                         FilterChip(
                             selected = selectedAll,
@@ -218,7 +245,11 @@ fun HermeneuticaScreen(
                         )
                     }
 
-                    items(HermeneuticsCatalog.sections, key = { it.id }) { sec ->
+                    items(
+                        items = HermeneuticsCatalog.sections,
+                        key = { it.id },
+                        contentType = { "hermeneutica_filter_chip" }
+                    ) { sec ->
                         val isSelected = selectedSectionId == sec.id
                         FilterChip(
                             selected = isSelected,
@@ -251,7 +282,7 @@ fun HermeneuticaScreen(
         }
 
         if (sections.isEmpty()) {
-            item {
+            item(contentType = "hermeneutica_empty") {
                 Surface(
                     color = HermCardBg,
                     shape = MaterialTheme.shapes.large,
@@ -287,7 +318,11 @@ fun HermeneuticaScreen(
                 }
             }
         } else {
-            items(sections, key = { it.id }) { section ->
+            items(
+                items = sections,
+                key = { it.id },
+                contentType = { "hermeneutica_card" }
+            ) { section ->
                 val forceExpanded = query.isNotBlank() || selectedSectionId != null
                 val isExpanded = forceExpanded || (section.id in expandedIds)
 
@@ -320,6 +355,7 @@ private fun HermeneuticsSectionCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = HermCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             width = if (isExpanded) 1.4.dp else 1.dp,
             color = if (isExpanded) HermGold.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant
@@ -446,30 +482,17 @@ private fun HermeneuticsSectionCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             section.bibleRefs.forEach { ref ->
-                                AssistChip(
-                                    onClick = { onOpenBibleReference(ref) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                            contentDescription = null,
-                                            tint = HermGold,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = ref,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = HermGold
-                                        )
-                                    },
-                                    colors = AssistChipDefaults.assistChipColors(
+                                key(ref) {
+                                    CompactGoldPillChip(
+                                        label = ref,
+                                        leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                                        onClick = { onOpenBibleReference(ref) },
                                         containerColor = HermNightBg,
-                                        labelColor = HermGold
-                                    ),
-                                    border = BorderStroke(1.dp, HermGold.copy(alpha = 0.6f)),
-                                    modifier = Modifier.testTag("hermeneutica_ref_${section.id}_$ref")
-                                )
+                                        contentColor = HermGold,
+                                        borderColor = HermGold.copy(alpha = 0.6f),
+                                        modifier = Modifier.testTag("hermeneutica_ref_${section.id}_$ref")
+                                    )
+                                }
                             }
                         }
                     }

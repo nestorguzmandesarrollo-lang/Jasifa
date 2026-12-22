@@ -1,6 +1,6 @@
 package com.example.data
 
-import java.text.Normalizer
+import java.util.concurrent.ConcurrentHashMap
 
 enum class DictionaryCategory(val label: String) {
     CONCEPTOS("Conceptos"),
@@ -488,11 +488,36 @@ object BibleDictionaryCatalog {
         )
     )
 
-    fun normalizeForSearch(input: String): String {
-        return Normalizer.normalize(input.trim(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .lowercase()
+    private data class IndexedDictionaryEntry(
+        val entry: BibleDictionaryEntry,
+        val normTerm: String,
+        val normKeywords: List<String>,
+        val normEtym: String,
+        val normDef: String,
+        val normRefs: List<String>,
+        val normStrong: String,
+        val letter: Char?
+    )
+
+    private val indexedCache = ConcurrentHashMap<String, IndexedDictionaryEntry>()
+
+    private fun indexOf(entry: BibleDictionaryEntry): IndexedDictionaryEntry {
+        return indexedCache.getOrPut(entry.id) {
+            val normTerm = normalizeForSearch(entry.term)
+            IndexedDictionaryEntry(
+                entry = entry,
+                normTerm = normTerm,
+                normKeywords = entry.keywords.map(::normalizeForSearch),
+                normEtym = normalizeForSearch(entry.etymology),
+                normDef = normalizeForSearch(entry.definition),
+                normRefs = entry.bibleRefs.map(::normalizeForSearch),
+                normStrong = entry.strongCode?.let(::normalizeForSearch).orEmpty(),
+                letter = normTerm.firstOrNull { it in 'a'..'z' }?.uppercaseChar()
+            )
+        }
     }
+
+    fun normalizeForSearch(input: String): String = SearchTextUtils.normalizeForSearch(input)
 
     fun initialLetter(term: String): Char? {
         val norm = normalizeForSearch(term)
@@ -506,54 +531,41 @@ object BibleDictionaryCatalog {
         selectedCategory: DictionaryCategory?,
         selectedLetter: Char?
     ): List<BibleDictionaryEntry> {
-        val byCategory = if (selectedCategory != null) {
-            entries.filter { it.category == selectedCategory }
-        } else {
-            entries
+        val indexedList = entries.mapNotNull { entry ->
+            if (selectedCategory != null && entry.category != selectedCategory) return@mapNotNull null
+            indexOf(entry)
         }
 
-        val trimmedQuery = query.trim()
-        if (trimmedQuery.isEmpty()) {
-            val byLetter = if (selectedLetter != null) {
-                val target = selectedLetter.uppercaseChar()
-                byCategory.filter { initialLetter(it.term) == target }
-            } else {
-                byCategory
-            }
-            return byLetter.sortedBy { normalizeForSearch(it.term) }
-        }
-
-        val normQuery = normalizeForSearch(trimmedQuery)
+        val normQuery = normalizeForSearch(query)
         if (normQuery.isEmpty()) {
-            return byCategory.sortedBy { normalizeForSearch(it.term) }
+            val targetLetter = selectedLetter?.uppercaseChar()
+            val byLetter = if (targetLetter != null) {
+                indexedList.filter { it.letter == targetLetter }
+            } else {
+                indexedList
+            }
+            return byLetter.sortedBy { it.normTerm }.map { it.entry }
         }
 
-        data class RankedEntry(val entry: BibleDictionaryEntry, val rank: Int)
+        data class RankedEntry(val indexed: IndexedDictionaryEntry, val rank: Int)
 
-        return byCategory.mapNotNull { entry ->
-            val normTerm = normalizeForSearch(entry.term)
-            val normKeywords = entry.keywords.map(::normalizeForSearch)
-            val normEtym = normalizeForSearch(entry.etymology)
-            val normDef = normalizeForSearch(entry.definition)
-            val normRefs = entry.bibleRefs.map(::normalizeForSearch)
-            val normStrong = entry.strongCode?.let(::normalizeForSearch).orEmpty()
-
+        return indexedList.mapNotNull { item ->
             val rank = when {
-                normTerm == normQuery -> 0
-                normTerm.startsWith(normQuery) -> 1
-                normTerm.contains(normQuery) -> 2
-                normKeywords.any { it.contains(normQuery) } -> 3
-                normEtym.contains(normQuery) || normStrong == normQuery -> 4
-                normDef.contains(normQuery) || normRefs.any { it.contains(normQuery) } -> 5
+                item.normTerm == normQuery -> 0
+                item.normTerm.startsWith(normQuery) -> 1
+                item.normTerm.contains(normQuery) -> 2
+                item.normKeywords.any { it.contains(normQuery) } -> 3
+                item.normEtym.contains(normQuery) || item.normStrong == normQuery -> 4
+                item.normDef.contains(normQuery) || item.normRefs.any { it.contains(normQuery) } -> 5
                 else -> -1
             }
 
-            if (rank >= 0) RankedEntry(entry, rank) else null
+            if (rank >= 0) RankedEntry(item, rank) else null
         }
             .sortedWith(
                 compareBy<RankedEntry> { it.rank }
-                    .thenBy { normalizeForSearch(it.entry.term) }
+                    .thenBy { it.indexed.normTerm }
             )
-            .map { it.entry }
+            .map { it.indexed.entry }
     }
 }

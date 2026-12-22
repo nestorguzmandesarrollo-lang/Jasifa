@@ -28,9 +28,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -41,12 +40,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.SystematicTheologyCatalog
 import com.example.data.TheologyDivision
+import com.example.ui.components.CompactGoldPillChip
 
 private val TeologiaNightBg = Color(0xFF0A111A)
 private val TeologiaCardBg = Color(0xFF131E2C)
@@ -76,6 +78,7 @@ fun TeologiaScreen(
     onSelectDivision: (String?) -> Unit,
     onOpenBibleReference: (String) -> Unit,
     onSendToNotes: (TheologyDivision) -> Unit,
+    onOpenTiposAntitipos: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var expandedIds by remember { mutableStateOf(setOf("bibliologia")) }
@@ -86,9 +89,10 @@ fun TeologiaScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Encabezado y tarjeta introductoria
-        item {
+        item(contentType = "teologia_header") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = TeologiaCardBg),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 border = BorderStroke(1.dp, TeologiaGold.copy(alpha = 0.45f)),
                 shape = MaterialTheme.shapes.large
             ) {
@@ -138,12 +142,35 @@ fun TeologiaScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = TeologiaTextPrimary
                     )
+
+                    OutlinedButton(
+                        onClick = onOpenTiposAntitipos,
+                        border = BorderStroke(1.dp, TeologiaGold.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = TeologiaNightBg,
+                            contentColor = TeologiaGold
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("teologia_open_tipos_antitipos")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Explorar: Tipos y Antitipos de la Biblia",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
 
         // Buscador en tiempo real + chips de las 10 divisiones
-        item {
+        item(contentType = "teologia_controls") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query,
@@ -191,7 +218,7 @@ fun TeologiaScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    item {
+                    item(contentType = "teologia_filter_chip") {
                         val selectedAll = selectedDivisionId == null
                         FilterChip(
                             selected = selectedAll,
@@ -218,7 +245,11 @@ fun TeologiaScreen(
                         )
                     }
 
-                    items(SystematicTheologyCatalog.divisions, key = { it.id }) { div ->
+                    items(
+                        items = SystematicTheologyCatalog.divisions,
+                        key = { it.id },
+                        contentType = { "teologia_filter_chip" }
+                    ) { div ->
                         val isSelected = selectedDivisionId == div.id
                         FilterChip(
                             selected = isSelected,
@@ -251,7 +282,7 @@ fun TeologiaScreen(
         }
 
         if (divisions.isEmpty()) {
-            item {
+            item(contentType = "teologia_empty") {
                 Surface(
                     color = TeologiaCardBg,
                     shape = MaterialTheme.shapes.large,
@@ -287,7 +318,11 @@ fun TeologiaScreen(
                 }
             }
         } else {
-            items(divisions, key = { it.id }) { division ->
+            items(
+                items = divisions,
+                key = { it.id },
+                contentType = { "teologia_card" }
+            ) { division ->
                 val forceExpanded = query.isNotBlank() || selectedDivisionId != null
                 val isExpanded = forceExpanded || (division.id in expandedIds)
 
@@ -320,6 +355,7 @@ private fun TheologyDivisionCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = TeologiaCardBg),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             width = if (isExpanded) 1.4.dp else 1.dp,
             color = if (isExpanded) TeologiaGold.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant
@@ -446,30 +482,17 @@ private fun TheologyDivisionCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             division.bibleRefs.forEach { ref ->
-                                AssistChip(
-                                    onClick = { onOpenBibleReference(ref) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
-                                            contentDescription = null,
-                                            tint = TeologiaGold,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = ref,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = TeologiaGold
-                                        )
-                                    },
-                                    colors = AssistChipDefaults.assistChipColors(
+                                key(ref) {
+                                    CompactGoldPillChip(
+                                        label = ref,
+                                        leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                                        onClick = { onOpenBibleReference(ref) },
                                         containerColor = TeologiaNightBg,
-                                        labelColor = TeologiaGold
-                                    ),
-                                    border = BorderStroke(1.dp, TeologiaGold.copy(alpha = 0.6f)),
-                                    modifier = Modifier.testTag("teologia_ref_${division.id}_$ref")
-                                )
+                                        contentColor = TeologiaGold,
+                                        borderColor = TeologiaGold.copy(alpha = 0.6f),
+                                        modifier = Modifier.testTag("teologia_ref_${division.id}_$ref")
+                                    )
+                                }
                             }
                         }
                     }

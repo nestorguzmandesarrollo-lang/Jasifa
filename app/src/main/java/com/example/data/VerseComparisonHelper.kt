@@ -1,7 +1,5 @@
 package com.example.data
 
-import java.text.Normalizer
-
 enum class CompareViewMode(val label: String) {
     STACKED("Tarjetas apiladas"),
     PARALLEL("En paralelo (2 columnas)")
@@ -10,19 +8,13 @@ enum class CompareViewMode(val label: String) {
 data class ComparedVerseTranslation(
     val version: BibleVersionOption,
     val text: String?,
-    val isMissingLocalFile: Boolean
+    val isMissingLocalFile: Boolean,
+    val isLoading: Boolean = false
 )
 
 object VerseComparisonHelper {
 
-    private val wordRegex = Regex("[\\p{L}\\p{N}]+")
-
-    fun normalizeWord(rawWord: String): String {
-        return Normalizer.normalize(rawWord.trim(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .lowercase()
-            .replace(Regex("[^\\p{L}\\p{N}]"), "")
-    }
+    fun normalizeWord(rawWord: String): String = SearchTextUtils.normalizeSingleWord(rawWord)
 
     /**
      * Calcula el conjunto de palabras normalizadas que varían entre las traducciones cargadas.
@@ -30,17 +22,18 @@ object VerseComparisonHelper {
      * en al menos una traducción cargada se devuelven para ser resaltadas en dorado suave.
      */
     fun computeDifferingNormalizedWords(texts: List<String>): Set<String> {
-        val validTexts = texts.map { it.trim() }.filter { it.isNotEmpty() }
+        val validTexts = texts.mapNotNull { it.trim().takeIf(String::isNotEmpty) }
         if (validTexts.size < 2) return emptySet()
 
         val wordSets = validTexts.map { text ->
-            wordRegex.findAll(text)
+            SearchTextUtils.extractWordMatches(text)
                 .map { normalizeWord(it.value) }
                 .filter { it.isNotEmpty() }
                 .toSet()
         }
 
-        val allWords = wordSets.flatten().toSet()
+        val allWords = hashSetOf<String>()
+        wordSets.forEach { allWords.addAll(it) }
         val commonWords = wordSets.reduce { acc, set -> acc.intersect(set) }
         return allWords - commonWords
     }
