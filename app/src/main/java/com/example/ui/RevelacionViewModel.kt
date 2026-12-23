@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AppTab
 import com.example.data.BibleBookTextMap
 import com.example.data.BibleCatalog
+import com.example.data.BibleCommentaryCatalog
 import com.example.data.BibleComparisonRepository
 import com.example.data.BibleDictionaryCatalog
 import com.example.data.BibleDictionaryEntry
@@ -17,6 +18,7 @@ import com.example.data.BibleJsonRepository
 import com.example.data.BibleNumerologyCatalog
 import com.example.data.BibleNumerologyEntry
 import com.example.data.BibleTypologyCatalog
+import com.example.data.ResolvedBibleCommentary
 import com.example.data.BibleTypologyEntry
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
@@ -781,6 +783,50 @@ class RevelacionViewModel(
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
         initialValue = ActiveBiblePreviewState()
     )
+
+    // --- COMENTARIOS BÍBLICOS STATE ---
+    private val _commentaryQuery = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_COMMENTARY_QUERY) ?: ""
+    )
+    val commentaryQuery: StateFlow<String> = _commentaryQuery.asStateFlow()
+
+    private val resolvedCommentaries: StateFlow<List<ResolvedBibleCommentary>> = activeBiblePreviewState
+        .map { previewState -> BibleCommentaryCatalog.resolveEntries(previewState) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = BibleCommentaryCatalog.resolveEntries(ActiveBiblePreviewState())
+        )
+
+    val commentaryKeywordChips: StateFlow<List<String>> = resolvedCommentaries
+        .map { entries -> BibleCommentaryCatalog.extractKeywordChips(entries) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = BibleCommentaryCatalog.extractKeywordChips(
+                BibleCommentaryCatalog.resolveEntries(ActiveBiblePreviewState())
+            )
+        )
+
+    val filteredCommentaries: StateFlow<List<ResolvedBibleCommentary>> = combine(
+        resolvedCommentaries,
+        _commentaryQuery
+    ) { entries, query ->
+        entries to query
+    }.flatMapLatest { (entries, query) ->
+        flow {
+            if (query.trim().length >= 3) delay(MODULE_SEARCH_DEBOUNCE_MILLIS)
+            emit(BibleCommentaryCatalog.filter(entries, query))
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = BibleCommentaryCatalog.resolveEntries(ActiveBiblePreviewState())
+        )
 
     // --- NOTAS STATE ---
     private val _notesRetryTrigger = MutableStateFlow(0)
@@ -1651,6 +1697,55 @@ class RevelacionViewModel(
         selectTab(AppTab.NOTAS)
     }
 
+    fun updateCommentaryQuery(query: String) {
+        _commentaryQuery.value = query
+        savedStateHandle[STATE_COMMENTARY_QUERY] = query
+    }
+
+    fun clearCommentaryQuery() {
+        _commentaryQuery.value = ""
+        savedStateHandle[STATE_COMMENTARY_QUERY] = ""
+    }
+
+    fun openBibleReferenceFromCommentary(reference: String) {
+        openBibleReferenceFromHarmony(reference)
+    }
+
+    fun startNoteFromCommentary(item: ResolvedBibleCommentary) {
+        _selectedNoteId.value = null
+        val entry = item.entry
+        val content = buildString {
+            appendLine("Comentarios Bíblicos · ${entry.reference} (${item.versionCode})")
+            appendLine(entry.sectionTitle)
+            appendLine()
+            appendLine("Texto bíblico (${item.versionCode}):")
+            appendLine("«${item.verseText}»")
+            appendLine()
+            appendLine("Contexto histórico y literario:")
+            appendLine(entry.contextualSummary)
+            appendLine()
+            appendLine("Análisis exegético por frase:")
+            entry.phraseNotes.forEach { note ->
+                val strongSuffix = note.strongCode?.let { " [$it]" }.orEmpty()
+                appendLine("- «${note.phrase}»$strongSuffix: ${note.grammaticalAndLiterarySense}")
+            }
+            if (entry.strongCodes.isNotEmpty()) {
+                appendLine()
+                appendLine("Códigos Strong relacionados: ${entry.strongCodes.joinToString(", ")}")
+            }
+            appendLine()
+            appendLine("Reflexiones personales:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Comentario: ${entry.reference}",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        selectTab(AppTab.NOTAS)
+    }
+
     fun updateCrossRefQuery(query: String) {
         _crossRefQuery.value = query
         savedStateHandle[STATE_CROSSREF_QUERY] = query
@@ -1880,5 +1975,6 @@ class RevelacionViewModel(
         const val STATE_TYPOLOGY_QUERY = "typology_query"
         const val STATE_TYPOLOGY_CAT = "typology_cat"
         const val STATE_NUMEROLOGY_QUERY = "numerology_query"
+        const val STATE_COMMENTARY_QUERY = "commentary_query"
     }
 }

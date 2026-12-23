@@ -12,6 +12,8 @@
     <string name="nav_teologia">Teología Sistemática</string>
     <string name="nav_teologia_short">Teología</string>
     <string name="nav_hermeneutica">Hermenéutica</string>
+    <string name="nav_comentarios_biblicos">Comentarios Bíblicos</string>
+    <string name="nav_comentarios_biblicos_short">Comentarios</string>
     <string name="nav_tipos_antitipos">Tipos y Antitipos de la Biblia</string>
     <string name="nav_tipos_antitipos_short">Tipos y Antitipos</string>
     <string name="nav_numerologia_biblica">Numerología Bíblica</string>
@@ -26,6 +28,7 @@
     <string name="referencias_copied_msg">Referencias copiadas al portapapeles</string>
     <string name="tipos_copied_msg">Correspondencia copiada al portapapeles</string>
     <string name="numerologia_copied_msg">Ficha copiada al portapapeles</string>
+    <string name="comentarios_copied_msg">Cita y comentario copiados al portapapeles</string>
 
     <!-- Auth -->
     <string name="auth_subtitle">Estudio profundo de las Escrituras, raíces hebreas y griegas, Logos y notas personales sincronizadas.</string>

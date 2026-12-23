@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Search
@@ -113,6 +114,7 @@ fun TiposAntitiposScreen(
     onOpenStrongCode: (String) -> Unit,
     onSendToNotes: (BibleTypologyEntry) -> Unit,
     onOpenNumerologia: () -> Unit = {},
+    onOpenComentarios: () -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -197,6 +199,40 @@ fun TiposAntitiposScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+
+        item(contentType = "tipos_comentarios_link") {
+            Surface(
+                color = TypoCardBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, TypoGoldDeep.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onOpenComentarios)
+                    .testTag("tipos_switch_to_comentarios")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Forum,
+                        contentDescription = null,
+                        tint = TypoGold,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Abrir Comentarios Bíblicos",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TypoGold
+                    )
                 }
             }
         }

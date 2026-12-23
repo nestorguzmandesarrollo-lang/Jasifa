@@ -699,4 +699,93 @@ class BibleCatalogTest {
         assertEquals(21, vm2.selectedChapter.value)
         assertEquals(12, vm2.selectedVerseNumber.value)
     }
+
+    @Test
+    fun `commentary catalog resolves RVR1960 texts, extracts Hebreos 4_12 keyword chips, validates Strong codes, and filters case-insensitively`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BibleJsonRepository(context)
+        val rvr1960Option = BibleCatalog.defaultVersions.first { it.code == "RVR1960" }
+        val rvr1960Map = repo.loadVersion(rvr1960Option)
+        val rvr1909Map = repo.loadFallbackRvr1909()
+
+        val previewState = com.example.ui.ActiveBiblePreviewState(
+            selectedVersionCode = "RVR1960",
+            activeMap = rvr1960Map,
+            fallbackMap = rvr1909Map
+        )
+
+        val resolved = com.example.data.BibleCommentaryCatalog.resolveEntries(previewState)
+        assertTrue(resolved.size >= 15)
+        resolved.forEach { item ->
+            assertEquals("RVR1960", item.versionCode)
+            assertTrue(item.verseText.isNotBlank())
+            assertTrue(item.entry.phraseNotes.isNotEmpty())
+            item.entry.strongCodes.forEach { code ->
+                assertTrue(
+                    "Strong code $code missing from StrongLexicon",
+                    com.example.data.StrongLexicon.entries.any { it.code == code }
+                )
+            }
+            item.entry.phraseNotes.forEach { note ->
+                note.strongCode?.let { code ->
+                    assertTrue(
+                        "Phrase Strong code $code missing from StrongLexicon",
+                        com.example.data.StrongLexicon.entries.any { it.code == code }
+                    )
+                }
+            }
+        }
+
+        val chips = com.example.data.BibleCommentaryCatalog.extractKeywordChips(resolved)
+        val normChips = chips.map { com.example.data.SearchTextUtils.normalizeSingleWord(it) }
+        assertTrue(normChips.containsAll(listOf("palabra", "viva", "eficaz", "espada", "alma", "espiritu", "corazon")))
+
+        // Búsqueda sin distinguir acentos ni mayúsculas tanto en versículo como en cuerpo del comentario
+        val espadaMatches = com.example.data.BibleCommentaryCatalog.filter(resolved, "ESPADA")
+        assertTrue(espadaMatches.any { it.entry.id == "hebreos_4_12" })
+        assertTrue(espadaMatches.any { it.entry.id == "efesios_6_17" })
+
+        val corazonMatches = com.example.data.BibleCommentaryCatalog.filter(resolved, "corazon")
+        assertTrue(corazonMatches.any { it.entry.id == "hebreos_4_12" })
+
+        val merismoMatches = com.example.data.BibleCommentaryCatalog.filter(resolved, "merismo")
+        assertEquals(listOf("genesis_1_1"), merismoMatches.map { it.entry.id })
+
+        assertTrue(com.example.data.BibleCommentaryCatalog.filter(resolved, "terminoinexistente123").isEmpty())
+    }
+
+    @Test
+    fun `RevelacionViewModel preserves commentary tab and query and sends commentary to Notes`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        vm1.selectTab(com.example.data.AppTab.COMENTARIOS_BIBLICOS)
+        vm1.updateCommentaryQuery("espíritu")
+
+        val vm2 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.COMENTARIOS_BIBLICOS, vm2.activeTab.value)
+        assertEquals("espíritu", vm2.commentaryQuery.value)
+
+        val firstResolved = com.example.data.BibleCommentaryCatalog.resolveEntries(
+            com.example.ui.ActiveBiblePreviewState()
+        ).first()
+        vm2.startNoteFromCommentary(firstResolved)
+        assertEquals(com.example.data.AppTab.NOTAS, vm2.activeTab.value)
+        assertTrue(vm2.noteDraft.value.titulo.contains("Hebreos 4:12"))
+        assertTrue(vm2.noteDraft.value.contenido.contains("G3056"))
+    }
 }

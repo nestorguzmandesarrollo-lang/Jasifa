@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pin
@@ -89,6 +90,7 @@ import com.example.data.CrossReferencesRepository
 import com.example.data.RevelacionRepository
 import com.example.ui.RevelacionViewModel
 import com.example.ui.screens.BibliaScreen
+import com.example.ui.screens.ComentariosBiblicosScreen
 import com.example.ui.screens.CompararVersiculoScreen
 import com.example.ui.screens.DiccionarioBiblicoScreen
 import com.example.ui.screens.HermeneuticaScreen
@@ -134,6 +136,7 @@ private val destinations = listOf(
     NavDestination(AppTab.LOGOS, R.string.nav_logos, R.string.nav_logos, Icons.Rounded.Language, "nav_logos"),
     NavDestination(AppTab.TEOLOGIA, R.string.nav_teologia_short, R.string.nav_teologia, Icons.Rounded.AccountBalance, "nav_teologia"),
     NavDestination(AppTab.HERMENEUTICA, R.string.nav_hermeneutica, R.string.nav_hermeneutica, Icons.AutoMirrored.Rounded.ManageSearch, "nav_hermeneutica"),
+    NavDestination(AppTab.COMENTARIOS_BIBLICOS, R.string.nav_comentarios_biblicos_short, R.string.nav_comentarios_biblicos, Icons.Rounded.Forum, "nav_comentarios_biblicos"),
     NavDestination(AppTab.TIPOS_ANTITIPOS, R.string.nav_tipos_antitipos_short, R.string.nav_tipos_antitipos, Icons.Rounded.Layers, "nav_tipos_antitipos"),
     NavDestination(AppTab.NUMEROLOGIA_BIBLICA, R.string.nav_numerologia_biblica_short, R.string.nav_numerologia_biblica, Icons.Rounded.Pin, "nav_numerologia_biblica"),
     NavDestination(AppTab.HEXEGESIS, R.string.nav_hexegesis, R.string.nav_hexegesis, Icons.Rounded.FindInPage, "nav_hexegesis"),
@@ -245,6 +248,10 @@ fun RevelacionAppShell() {
 
     val numerologyQuery by viewModel.numerologyQuery.collectAsStateWithLifecycle()
     val numerologyEntries by viewModel.filteredNumerologyEntries.collectAsStateWithLifecycle()
+
+    val commentaryQuery by viewModel.commentaryQuery.collectAsStateWithLifecycle()
+    val commentaryKeywordChips by viewModel.commentaryKeywordChips.collectAsStateWithLifecycle()
+    val commentaryEntries by viewModel.filteredCommentaries.collectAsStateWithLifecycle()
 
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
@@ -476,6 +483,21 @@ fun RevelacionAppShell() {
                             onOpenBibleReference = viewModel::openBibleReferenceFromHermeneutics,
                             onSendToNotes = viewModel::startNoteFromHermeneutics,
                             onOpenTiposAntitipos = { viewModel.selectTab(AppTab.TIPOS_ANTITIPOS) },
+                            onOpenComentarios = { viewModel.selectTab(AppTab.COMENTARIOS_BIBLICOS) },
+                            modifier = contentModifier
+                        )
+
+                        AppTab.COMENTARIOS_BIBLICOS -> ComentariosBiblicosScreen(
+                            query = commentaryQuery,
+                            keywordChips = commentaryKeywordChips,
+                            entries = commentaryEntries,
+                            onQueryChange = viewModel::updateCommentaryQuery,
+                            onClearQuery = viewModel::clearCommentaryQuery,
+                            onOpenBibleReference = viewModel::openBibleReferenceFromCommentary,
+                            onOpenStrongCode = viewModel::openStrongWithCode,
+                            onSendToNotes = viewModel::startNoteFromCommentary,
+                            onOpenHermeneutica = { viewModel.selectTab(AppTab.HERMENEUTICA) },
+                            onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
 
@@ -492,6 +514,7 @@ fun RevelacionAppShell() {
                             onOpenStrongCode = viewModel::openStrongWithCode,
                             onSendToNotes = viewModel::startNoteFromTypology,
                             onOpenNumerologia = { viewModel.selectTab(AppTab.NUMEROLOGIA_BIBLICA) },
+                            onOpenComentarios = { viewModel.selectTab(AppTab.COMENTARIOS_BIBLICOS) },
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
