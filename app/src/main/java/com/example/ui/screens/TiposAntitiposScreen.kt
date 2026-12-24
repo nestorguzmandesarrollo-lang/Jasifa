@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.BottomSheetDefaults
@@ -115,6 +116,8 @@ fun TiposAntitiposScreen(
     onSendToNotes: (BibleTypologyEntry) -> Unit,
     onOpenNumerologia: () -> Unit = {},
     onOpenComentarios: () -> Unit = {},
+    onOpenUsosCostumbres: () -> Unit = {},
+    onOpenConcordancia: () -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -204,6 +207,81 @@ fun TiposAntitiposScreen(
         }
 
         item(contentType = "tipos_comentarios_link") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = TypoCardBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, TypoGoldDeep.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenComentarios)
+                        .testTag("tipos_switch_to_comentarios")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Forum,
+                            contentDescription = null,
+                            tint = TypoGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Comentarios",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TypoGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Surface(
+                    color = TypoCardBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, TypoGoldDeep.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenUsosCostumbres)
+                        .testTag("tipos_switch_to_costumbres")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = TypoGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Usos y Costumbres",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TypoGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        item(contentType = "tipos_concordancia_link") {
             Surface(
                 color = TypoCardBg,
                 shape = RoundedCornerShape(12.dp),
@@ -212,26 +290,28 @@ fun TiposAntitiposScreen(
                     .fillMaxWidth()
                     .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenComentarios)
-                    .testTag("tipos_switch_to_comentarios")
+                    .clickable(onClick = onOpenConcordancia)
+                    .testTag("tipos_switch_to_concordancia")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Forum,
+                        imageVector = Icons.Rounded.Search,
                         contentDescription = null,
                         tint = TypoGold,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Abrir Comentarios Bíblicos",
+                        text = "Concordancia Bíblica",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = TypoGold
+                        color = TypoGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

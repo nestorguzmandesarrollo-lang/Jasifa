@@ -94,23 +94,23 @@ object BibleCatalog {
         BibleBookSpec("2 Corintios", Testament.NT, 13, listOf("2 cor", "2cor", "2 co", "2co", "2 corinthians")),
         BibleBookSpec("Gálatas", Testament.NT, 6, listOf("gal", "ga", "gl", "galatians", "galatas")),
         BibleBookSpec("Efesios", Testament.NT, 6, listOf("ef", "efe", "eph", "ephesians")),
-        BibleBookSpec("Filipenses", Testament.NT, 4, listOf("fil", "flp", "ph", "phil", "philippians")),
+        BibleBookSpec("Filipenses", Testament.NT, 4, listOf("fil", "filip", "flp", "ph", "phil", "philippians")),
         BibleBookSpec("Colosenses", Testament.NT, 4, listOf("col", "cl", "colossians")),
         BibleBookSpec("1 Tesalonicenses", Testament.NT, 5, listOf("1 tes", "1tes", "1 ts", "1ts", "1th", "1 thessalonians")),
         BibleBookSpec("2 Tesalonicenses", Testament.NT, 3, listOf("2 tes", "2tes", "2 ts", "2ts", "2th", "2 thessalonians")),
         BibleBookSpec("1 Timoteo", Testament.NT, 6, listOf("1 tim", "1tim", "1 ti", "1ti", "1tm", "1 timothy")),
         BibleBookSpec("2 Timoteo", Testament.NT, 4, listOf("2 tim", "2tim", "2 ti", "2ti", "2tm", "2 timothy")),
         BibleBookSpec("Tito", Testament.NT, 3, listOf("tit", "tt", "titus")),
-        BibleBookSpec("Filemón", Testament.NT, 1, listOf("flm", "filem", "phm", "philemon", "filemon")),
+        BibleBookSpec("Filemón", Testament.NT, 1, listOf("flm", "fln", "filem", "phm", "philemon", "filemon")),
         BibleBookSpec("Hebreos", Testament.NT, 13, listOf("heb", "hb", "he", "hebrews")),
-        BibleBookSpec("Santiago", Testament.NT, 5, listOf("sant", "stg", "jm", "james")),
+        BibleBookSpec("Santiago", Testament.NT, 5, listOf("sant", "stgo", "sgo", "stg", "jm", "james")),
         BibleBookSpec("1 Pedro", Testament.NT, 5, listOf("1 ped", "1ped", "1 p", "1p", "1 pe", "1pe", "1 peter")),
         BibleBookSpec("2 Pedro", Testament.NT, 3, listOf("2 ped", "2ped", "2 p", "2p", "2 pe", "2pe", "2 peter")),
         BibleBookSpec("1 Juan", Testament.NT, 5, listOf("1 jn", "1jn", "1 jua", "1jo", "1 john")),
         BibleBookSpec("2 Juan", Testament.NT, 1, listOf("2 jn", "2jn", "2 jua", "2jo", "2 john")),
         BibleBookSpec("3 Juan", Testament.NT, 1, listOf("3 jn", "3jn", "3 jua", "3jo", "3 john")),
         BibleBookSpec("Judas", Testament.NT, 1, listOf("jud", "jd", "jude")),
-        BibleBookSpec("Apocalipsis", Testament.NT, 22, listOf("ap", "apoc", "re", "rev", "revelation", "revelation of john", "revelacion"))
+        BibleBookSpec("Apocalipsis", Testament.NT, 22, listOf("ap", "apoc", "re", "rev", "revelation", "revelation of john", "revelacion", "revelaciones"))
     )
 
     val books: List<String> = allBooks.map { it.name }
@@ -134,7 +134,39 @@ object BibleCatalog {
 
     private val parseRefWhitespaceRegex = Regex("\\s+")
     private val parseRefRegex = Regex(
-        """^([1-3]?\s*[A-Za-zÁÉÍÓÚáéíóúÜüÑñ.]+(?:\s+de\s+(?:los\s+)?[A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+)*)\s+(\d{1,3})(?:[:.\s]+(\d{1,3}))?$"""
+        """^([1-3]?\s*[A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+(?:\.?)(?:\s+(?:de\s+(?:los\s+)?)?[A-Za-zÁÉÍÓÚáéíóúÜüÑñ]+\.?)*)(?:[\s.]+|(?=\d))(\d{1,3})(?:[:.,\s]+(\d{1,3})(?:\s*-\s*(\d{1,3}))?)?$"""
+    )
+
+    private val popularRefsByBook: Map<String, List<String>> = mapOf(
+        "Génesis" to listOf("Génesis 1:1", "Génesis 3:15", "Génesis 12:3"),
+        "Éxodo" to listOf("Éxodo 12:13", "Éxodo 20:1-3", "Éxodo 34:6"),
+        "Levítico" to listOf("Levítico 17:11", "Levítico 19:18"),
+        "Números" to listOf("Números 6:24-26", "Números 21:8-9"),
+        "Deuteronomio" to listOf("Deuteronomio 6:4-5", "Deuteronomio 31:6"),
+        "Josué" to listOf("Josué 1:8", "Josué 24:15"),
+        "Salmos" to listOf("Salmos 23:1", "Salmos 119:105", "Salmos 91:1", "Salmos 1:1-2"),
+        "Proverbios" to listOf("Proverbios 3:5-6", "Proverbios 1:7", "Proverbios 9:10"),
+        "Isaías" to listOf("Isaías 53:5", "Isaías 40:31", "Isaías 9:6"),
+        "Jeremías" to listOf("Jeremías 29:11", "Jeremías 31:31-33"),
+        "Mateo" to listOf("Mateo 5:3-10", "Mateo 11:28", "Mateo 28:19-20"),
+        "Marcos" to listOf("Marcos 10:45", "Marcos 12:30-31"),
+        "Lucas" to listOf("Lucas 19:10", "Lucas 24:27"),
+        "Juan" to listOf("Juan 3:16", "Juan 1:1", "Juan 14:6", "Juan 1:14"),
+        "Hechos" to listOf("Hechos 1:8", "Hechos 2:38", "Hechos 4:12"),
+        "Romanos" to listOf("Romanos 8:28", "Romanos 3:23", "Romanos 12:1-2", "Romanos 8:1"),
+        "1 Corintios" to listOf("1 Corintios 13:4-7", "1 Corintios 10:13", "1 Corintios 15:58"),
+        "2 Corintios" to listOf("2 Corintios 5:17", "2 Corintios 12:9"),
+        "Gálatas" to listOf("Gálatas 2:20", "Gálatas 5:22-23"),
+        "Efesios" to listOf("Efesios 2:8-9", "Efesios 6:17", "Efesios 4:11-13"),
+        "Filipenses" to listOf("Filipenses 4:13", "Filipenses 4:6-7", "Filipenses 2:5-8"),
+        "Colosenses" to listOf("Colosenses 1:16-17", "Colosenses 3:23"),
+        "1 Timoteo" to listOf("1 Timoteo 3:16", "1 Timoteo 4:12"),
+        "2 Timoteo" to listOf("2 Timoteo 3:16", "2 Timoteo 2:15"),
+        "Hebreos" to listOf("Hebreos 4:12", "Hebreos 11:1", "Hebreos 12:1-2"),
+        "Santiago" to listOf("Santiago 1:5", "Santiago 2:17"),
+        "1 Pedro" to listOf("1 Pedro 2:9", "1 Pedro 5:7"),
+        "1 Juan" to listOf("1 Juan 1:9", "1 Juan 4:8"),
+        "Apocalipsis" to listOf("Apocalipsis 3:20", "Apocalipsis 1:16", "Apocalipsis 21:4")
     )
 
     private val normalizedBookSearchEntries: List<Triple<BibleBookSpec, String, List<String>>> by lazy {
@@ -300,7 +332,10 @@ object BibleCatalog {
     }
 
     fun parseReference(query: String): ParsedBibleReference? {
-        val cleaned = query.trim().replace(parseRefWhitespaceRegex, " ")
+        val cleaned = query.trim()
+            .replace('–', '-')
+            .replace('—', '-')
+            .replace(parseRefWhitespaceRegex, " ")
         if (cleaned.isEmpty()) return null
 
         val match = parseRefRegex.matchEntire(cleaned) ?: return null
@@ -308,24 +343,88 @@ object BibleCatalog {
         val rawBook = match.groupValues[1].trim()
         val rawChapter = match.groupValues[2].toIntOrNull() ?: return null
         val rawVerse = match.groupValues[3].toIntOrNull()
+        val rawEndVerse = match.groupValues[4].toIntOrNull()
 
         val canonicalBook = normalizeBookName(rawBook) ?: return null
         val spec = bookSpec(canonicalBook) ?: return null
         if (rawChapter !in 1..spec.chapterCount) return null
 
         val validVerse = rawVerse?.takeIf { it > 0 }
+        val validEndVerse = rawEndVerse?.takeIf { validVerse != null && it >= validVerse }
         return ParsedBibleReference(
             book = spec.name,
             chapter = rawChapter,
-            verse = validVerse
+            verse = validVerse,
+            endVerse = validEndVerse
         )
     }
 
     fun parsePassageStart(reference: String): ParsedBibleReference? {
         val cleaned = reference.trim().replace('–', '-').replace('—', '-')
         if (cleaned.isEmpty()) return null
-        val beforeRange = cleaned.substringBefore('-').trim()
-        return parseReference(beforeRange) ?: parseReference(cleaned)
+        return parseReference(cleaned) ?: parseReference(cleaned.substringBefore('-').trim())
+    }
+
+    fun suggestReferences(query: String, limit: Int = 6): List<String> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || limit <= 0) return emptyList()
+
+        val parsed = parseReference(trimmed)
+        if (parsed != null) {
+            if (parsed.verse != null) {
+                val base = "${parsed.book} ${parsed.chapter}:${parsed.verse}"
+                val formatted = if (parsed.endVerse != null && parsed.endVerse > parsed.verse) {
+                    "$base-${parsed.endVerse}"
+                } else {
+                    base
+                }
+                return listOf(formatted)
+            }
+            val curatedForChapter = popularRefsByBook[parsed.book].orEmpty()
+                .filter { ref ->
+                    val refParsed = parsePassageStart(ref)
+                    refParsed?.chapter == parsed.chapter
+                }
+            val chapterFallback = "${parsed.book} ${parsed.chapter}:1"
+            return (curatedForChapter + chapterFallback).distinct().take(limit)
+        }
+
+        val normQuery = normalizeText(trimmed).replace(".", "")
+            .let { key ->
+                when {
+                    key.startsWith("iii ") -> "3 " + key.removePrefix("iii ")
+                    key.startsWith("ii ") -> "2 " + key.removePrefix("ii ")
+                    key.startsWith("i ") -> "1 " + key.removePrefix("i ")
+                    else -> key
+                }
+            }
+        if (normQuery.isBlank()) return emptyList()
+
+        val scoredBooks = normalizedBookSearchEntries.mapNotNull { (spec, normName, normAbbrs) ->
+            val score = when {
+                normName == normQuery || normAbbrs.any { it == normQuery } -> 0
+                normName.startsWith(normQuery) -> 1
+                normAbbrs.any { it.startsWith(normQuery) } -> 2
+                normQuery.length >= 2 && (normName.contains(normQuery) || normAbbrs.any { it.contains(normQuery) }) -> 3
+                else -> return@mapNotNull null
+            }
+            score to spec
+        }.sortedBy { it.first }
+
+        if (scoredBooks.isEmpty()) return emptyList()
+
+        val suggestions = LinkedHashSet<String>()
+        scoredBooks.forEach { (_, spec) ->
+            val popular = popularRefsByBook[spec.name].orEmpty()
+            popular.forEach { ref ->
+                if (suggestions.size < limit) suggestions.add(ref)
+            }
+            if (suggestions.size < limit) {
+                suggestions.add("${spec.name} 1:1")
+            }
+            if (suggestions.size >= limit) return@forEach
+        }
+        return suggestions.take(limit)
     }
 
     fun normalizeText(input: String): String = SearchTextUtils.normalizeForSearch(input)

@@ -12,12 +12,43 @@ enum class AppTab(val route: String) {
     COMENTARIOS_BIBLICOS("comentarios_biblicos"),
     TIPOS_ANTITIPOS("tipos_antitipos"),
     NUMEROLOGIA_BIBLICA("numerologia_biblica"),
+    USOS_COSTUMBRES("usos_costumbres"),
+    CONCORDANCIA("concordancia"),
     HEXEGESIS("hexegesis"),
     DICCIONARIO("diccionario"),
     COMPARAR_VERSICULO("comparar_versiculo"),
     REFERENCIAS_ARMONIAS("referencias_armonias"),
     NOTAS("notas")
 }
+
+enum class ConcordanceSearchMode(val label: String) {
+    ANY_WORD("Cualquier palabra"),
+    ALL_WORDS("Todas las palabras"),
+    EXACT_PHRASE("Frase exacta")
+}
+
+enum class ConcordanceScopeType(val label: String) {
+    ALL("Toda la Biblia"),
+    OT("Antiguo Testamento"),
+    NT("Nuevo Testamento"),
+    BOOK("Libro específico")
+}
+
+data class ConcordanceMatch(
+    val verse: BibleVerse,
+    val versionCode: String,
+    val occurrenceCount: Int,
+    val matchedTerms: List<String>
+)
+
+data class ConcordanceSearchResult(
+    val matches: List<ConcordanceMatch> = emptyList(),
+    val totalOccurrences: Int = 0,
+    val matchedVersesCount: Int = 0,
+    val matchedBooksCount: Int = 0,
+    val highlightTerms: List<String> = emptyList(),
+    val exactHighlightPhrase: String? = null
+)
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -49,7 +80,8 @@ data class BibleBookSpec(
 data class ParsedBibleReference(
     val book: String,
     val chapter: Int,
-    val verse: Int? = null
+    val verse: Int? = null,
+    val endVerse: Int? = null
 )
 
 data class BibleVersionOption(

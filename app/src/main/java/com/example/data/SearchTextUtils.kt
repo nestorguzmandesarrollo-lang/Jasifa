@@ -162,6 +162,89 @@ object SearchTextUtils {
         }
     }
 
+    /**
+     * Convierte una cadena a minúsculas sin tildes reemplazando cualquier carácter no alfanumérico
+     * por espacios, rodeada de un espacio inicial y final para búsquedas rápidas de palabra completa.
+     */
+    fun toPaddedPlainWords(input: String): String {
+        if (input.isEmpty()) return " "
+        val norm = normalizeForSearch(input)
+        val sb = StringBuilder(norm.length + 2)
+        sb.append(' ')
+        var lastWasSpace = true
+        for (i in 0 until norm.length) {
+            val ch = norm[i]
+            if (ch.isLetterOrDigit()) {
+                sb.append(ch)
+                lastWasSpace = false
+            } else if (!lastWasSpace) {
+                sb.append(' ')
+                lastWasSpace = true
+            }
+        }
+        if (!lastWasSpace) sb.append(' ')
+        return sb.toString()
+    }
+
+    fun splitNormalizedTerms(rawQuery: String): List<String> {
+        val norm = normalizeForSearch(rawQuery)
+        if (norm.isEmpty()) return emptyList()
+        val result = LinkedHashSet<String>()
+        val sb = StringBuilder()
+        for (i in 0 until norm.length) {
+            val ch = norm[i]
+            if (ch.isLetterOrDigit()) {
+                sb.append(ch)
+            } else if (sb.isNotEmpty()) {
+                result.add(sb.toString())
+                sb.setLength(0)
+            }
+        }
+        if (sb.isNotEmpty()) {
+            result.add(sb.toString())
+        }
+        return result.toList()
+    }
+
+    fun buildHighlightedTermsText(
+        text: String,
+        terms: List<String>,
+        exactPhrase: String?,
+        highlightStyle: SpanStyle
+    ): AnnotatedString {
+        if (text.isEmpty()) return AnnotatedString(text)
+        if (!exactPhrase.isNullOrBlank()) {
+            return buildHighlightedText(text, exactPhrase, highlightStyle)
+        }
+        val cleanTerms = terms.mapNotNull { t ->
+            normalizeSingleWord(t).takeIf { it.isNotEmpty() }
+        }.distinct()
+        if (cleanTerms.isEmpty()) return AnnotatedString(text)
+
+        val spans = ArrayList<Pair<Int, Int>>()
+        for (match in wordRegex.findAll(text)) {
+            val normWord = normalizeSingleWord(match.value)
+            if (normWord.isEmpty()) continue
+            val matched = cleanTerms.any { term ->
+                if (term.length <= 3) {
+                    normWord == term
+                } else {
+                    normWord == term || normWord.startsWith(term) || normWord.contains(term)
+                }
+            }
+            if (matched) {
+                spans.add(match.range.first to (match.range.last + 1))
+            }
+        }
+        if (spans.isEmpty()) return AnnotatedString(text)
+        return buildAnnotatedString {
+            append(text)
+            for ((start, end) in spans) {
+                addStyle(highlightStyle, start = start, end = end)
+            }
+        }
+    }
+
     private fun normalizeFallback(input: String): String {
         val decomposed = Normalizer.normalize(input.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
         return combiningMarksRegex.replace(decomposed, "")

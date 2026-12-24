@@ -18,6 +18,9 @@
     <string name="nav_tipos_antitipos_short">Tipos y Antitipos</string>
     <string name="nav_numerologia_biblica">Numerología Bíblica</string>
     <string name="nav_numerologia_biblica_short">Numerología</string>
+    <string name="nav_usos_costumbres">Usos y Costumbres</string>
+    <string name="nav_usos_costumbres_short">Costumbres</string>
+    <string name="nav_concordancia">Concordancia</string>
     <string name="nav_hexegesis">Hexegesis</string>
     <string name="nav_diccionario">Diccionario Biblico</string>
     <string name="nav_comparar_versiculo">Comparar Versiculo</string>
@@ -29,6 +32,8 @@
     <string name="tipos_copied_msg">Correspondencia copiada al portapapeles</string>
     <string name="numerologia_copied_msg">Ficha copiada al portapapeles</string>
     <string name="comentarios_copied_msg">Cita y comentario copiados al portapapeles</string>
+    <string name="costumbres_copied_msg">Costumbre bíblica copiada al portapapeles</string>
+    <string name="concordancia_copied_msg">Versículo de concordancia copiado al portapapeles</string>
 
     <!-- Auth -->
     <string name="auth_subtitle">Estudio profundo de las Escrituras, raíces hebreas y griegas, Logos y notas personales sincronizadas.</string>

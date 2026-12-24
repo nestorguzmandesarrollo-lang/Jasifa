@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -67,6 +69,7 @@ import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -75,15 +78,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -116,6 +127,7 @@ private val quickCompareRefs = listOf(
 @Composable
 fun CompararVersiculoScreen(
     referenceQuery: String,
+    referenceSuggestions: List<String> = emptyList(),
     selectedBook: String,
     selectedChapter: Int,
     selectedVerse: Int,
@@ -130,6 +142,7 @@ fun CompararVersiculoScreen(
     comparedTranslations: List<ComparedVerseTranslation>,
     strongCodes: List<String>,
     onReferenceQueryChange: (String) -> Unit,
+    onConfirmReferenceQuery: () -> Unit = {},
     onSelectQuickReference: (String) -> Unit,
     onSelectBook: (String) -> Unit,
     onSelectChapter: (Int) -> Unit,
@@ -152,6 +165,7 @@ fun CompararVersiculoScreen(
 ) {
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
     val copiedMsg = stringResource(R.string.comparar_copied_msg)
 
     var showBookSheet by remember { mutableStateOf(false) }
@@ -250,7 +264,7 @@ fun CompararVersiculoScreen(
                         onValueChange = onReferenceQueryChange,
                         placeholder = {
                             Text(
-                                text = "Buscar referencia (ej. Hebreos 4:12, Salmos 23:1)…",
+                                text = "Buscar cita (ej. Hebreos 4:12, 1 Cor 13:4-7, Sal 23)…",
                                 color = CmpTextSecondary
                             )
                         },
@@ -275,6 +289,13 @@ fun CompararVersiculoScreen(
                                 }
                             }
                         },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                focusManager.clearFocus()
+                                onConfirmReferenceQuery()
+                            }
+                        ),
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -289,6 +310,37 @@ fun CompararVersiculoScreen(
                             .fillMaxWidth()
                             .testTag("comparar_ref_input")
                     )
+
+                    if (referenceSuggestions.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Sugerencias de cita:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CmpGold
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(
+                                    items = referenceSuggestions,
+                                    key = { it },
+                                    contentType = { "compare_ref_suggestion" }
+                                ) { suggestion ->
+                                    CompactGoldPillChip(
+                                        label = suggestion,
+                                        leadingIcon = Icons.AutoMirrored.Rounded.MenuBook,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            onSelectQuickReference(suggestion)
+                                        },
+                                        containerColor = CmpNightBg,
+                                        contentColor = CmpGold,
+                                        borderColor = CmpGold.copy(alpha = 0.7f),
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.testTag("comparar_suggestion_$suggestion")
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     // Accesos rápidos opcionales
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -664,7 +716,8 @@ fun CompararVersiculoScreen(
                         clipboard.setText(AnnotatedString(formatSingleTranslationForCopy(item)))
                         onShowMessage("Cita ${item.version.code} copiada al portapapeles")
                     },
-                    onSendSingleToNotesClick = { onSendSingleTranslationToNotes(item) }
+                    onSendSingleToNotesClick = { onSendSingleTranslationToNotes(item) },
+                    onOpenManageVersions = { showManageVersionsSheet = true }
                 )
             }
         } else {
@@ -688,6 +741,7 @@ fun CompararVersiculoScreen(
                                 onShowMessage("Cita ${item.version.code} copiada al portapapeles")
                             },
                             onSendSingleToNotesClick = { onSendSingleTranslationToNotes(item) },
+                            onOpenManageVersions = { showManageVersionsSheet = true },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -858,6 +912,7 @@ private fun ComparedVersionCard(
     differingWords: Set<String>,
     onCopySingleClick: () -> Unit,
     onSendSingleToNotesClick: () -> Unit,
+    onOpenManageVersions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -1006,17 +1061,47 @@ private fun ComparedVersionCard(
                 }
 
                 else -> {
+                    val missingLinkText = remember(item.version.code, reference, onOpenManageVersions) {
+                        buildAnnotatedString {
+                            append("No disponible en ${item.version.code} para $reference. Puedes importar su JSON completo desde ")
+                            withLink(
+                                LinkAnnotation.Clickable(
+                                    tag = "manage_json",
+                                    styles = TextLinkStyles(
+                                        style = SpanStyle(
+                                            color = CmpGold,
+                                            fontWeight = FontWeight.Bold,
+                                            textDecoration = TextDecoration.Underline
+                                        )
+                                    ),
+                                    linkInteractionListener = { onOpenManageVersions() }
+                                )
+                            ) {
+                                append("«Gestionar / importar traducciones JSON»")
+                            }
+                            append(".")
+                        }
+                    }
                     Surface(
                         color = CmpNightBg,
                         shape = MaterialTheme.shapes.medium,
-                        border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
+                        border = BorderStroke(1.dp, CmpGoldDeep.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Abrir Gestionar / importar traducciones JSON",
+                                onClick = onOpenManageVersions
+                            )
+                            .testTag("comparar_missing_manage_${item.version.code}")
                     ) {
                         Text(
-                            text = "No disponible en ${item.version.code} para $reference. Puedes importar su JSON completo desde «Gestionar / importar traducciones JSON».",
+                            text = missingLinkText,
                             style = MaterialTheme.typography.bodySmall,
                             color = CmpTextSecondary,
-                            modifier = Modifier.padding(10.dp)
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }

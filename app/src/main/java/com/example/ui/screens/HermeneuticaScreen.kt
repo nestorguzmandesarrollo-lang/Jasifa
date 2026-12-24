@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -84,6 +85,7 @@ fun HermeneuticaScreen(
     onSendToNotes: (HermeneuticsSection) -> Unit,
     onOpenTiposAntitipos: () -> Unit = {},
     onOpenComentarios: () -> Unit = {},
+    onOpenUsosCostumbres: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var expandedIds by remember { mutableStateOf(setOf("principios_fundamentales")) }
@@ -240,6 +242,29 @@ fun HermeneuticaScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Explorar: Tipos y Antitipos de la Biblia",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenUsosCostumbres,
+                        border = BorderStroke(1.dp, HermGold.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = HermNightBg,
+                            contentColor = HermGold
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("hermeneutica_open_usos_costumbres")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Explorar: Usos y Costumbres",
                             fontWeight = FontWeight.SemiBold
                         )
                     }

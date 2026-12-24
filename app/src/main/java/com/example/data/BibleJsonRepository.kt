@@ -25,10 +25,12 @@ typealias BibleBookTextMap = Map<String, Map<Int, Map<Int, String>>>
 
 data class PrecomputedVerseEntry(
     val book: String,
+    val testament: Testament,
     val chapter: Int,
     val verse: Int,
     val text: String,
     val normalizedText: String,
+    val paddedPlainWords: String,
     val normalizedRef: String,
     val strongCodes: List<String>,
     val sortKey: Int
@@ -339,14 +341,28 @@ class BibleJsonRepository(
     ): String? {
         val versionMap = indexedMaps[versionCode] ?: return null
         val canonicalBook = BibleCatalog.normalizeBookName(book) ?: book
-        return (versionMap[canonicalBook]?.get(chapter)?.get(verse)
-            ?: versionMap[book]?.get(chapter)?.get(verse))
-            ?.takeIf { it.isNotBlank() }
+        val bookChapters = versionMap[canonicalBook]
+            ?: versionMap[book]
+            ?: versionMap.entries.firstOrNull { (key, _) ->
+                BibleCatalog.normalizeBookName(key) == canonicalBook
+            }?.value
+        return bookChapters?.get(chapter)?.get(verse)?.takeIf { it.isNotBlank() }
     }
 
     fun registerExternalVersionMap(versionCode: String, textMap: BibleBookTextMap) {
         if (textMap.isEmpty()) return
-        publishVersionMap(versionCode, textMap)
+        val normalizedMap = linkedMapOf<String, MutableMap<Int, MutableMap<Int, String>>>()
+        textMap.forEach { (rawBook, chapters) ->
+            val canonicalBook = BibleCatalog.normalizeBookName(rawBook) ?: rawBook
+            val targetChapters = normalizedMap.getOrPut(canonicalBook) { sortedMapOf() }
+            chapters.forEach { (ch, verses) ->
+                val targetVerses = targetChapters.getOrPut(ch) { sortedMapOf() }
+                verses.forEach { (v, txt) ->
+                    if (v > 0 && txt.isNotBlank()) targetVerses[v] = txt
+                }
+            }
+        }
+        publishVersionMap(versionCode, normalizedMap)
     }
 
     private fun readAndParseOption(version: BibleVersionOption): BibleBookTextMap {
@@ -444,6 +460,175 @@ class BibleJsonRepository(
         matches.map { it.second }
     }
 
+    suspend fun searchConcordance(
+        activeVersionCode: String,
+        activeMap: BibleBookTextMap,
+        fallbackMap: BibleBookTextMap,
+        rawQuery: String,
+        mode: ConcordanceSearchMode,
+        scopeType: ConcordanceScopeType,
+        scopeBook: String?
+    ): ConcordanceSearchResult = withContext(Dispatchers.Default) {
+        val normQuery = SearchTextUtils.normalizeForSearch(rawQuery)
+        if (normQuery.isEmpty()) return@withContext ConcordanceSearchResult()
+
+        val terms = SearchTextUtils.splitNormalizedTerms(rawQuery)
+        if (terms.isEmpty()) return@withContext ConcordanceSearchResult()
+
+        val normalizedScopeBook = if (scopeType == ConcordanceScopeType.BOOK) {
+            BibleCatalog.normalizeBookName(scopeBook.orEmpty()) ?: scopeBook
+        } else null
+
+        val activeEntries = if (activeMap.isNotEmpty()) {
+            getOrBuildSearchIndex(activeVersionCode, activeMap)
+        } else {
+            emptyList()
+        }
+        val fallbackEntries = if (activeVersionCode != FALLBACK_CODE && fallbackMap.isNotEmpty()) {
+            getOrBuildSearchIndex(FALLBACK_CODE, fallbackMap)
+        } else {
+            emptyList()
+        }
+
+        val rawMatches = ArrayList<Pair<Int, ConcordanceMatch>>()
+        var counter = 0
+        var totalOccurrences = 0
+        val matchedBooks = LinkedHashSet<String>()
+        val ctx = currentCoroutineContext()
+
+        fun processEntries(
+            entries: List<PrecomputedVerseEntry>,
+            versionCode: String,
+            skipCoveredByActive: Boolean
+        ) {
+            for (i in entries.indices) {
+                if ((counter++ and 0xFF) == 0) ctx.ensureActive()
+                val item = entries[i]
+                when (scopeType) {
+                    ConcordanceScopeType.ALL -> Unit
+                    ConcordanceScopeType.OT -> if (item.testament != Testament.OT) continue
+                    ConcordanceScopeType.NT -> if (item.testament != Testament.NT) continue
+                    ConcordanceScopeType.BOOK -> if (item.book != normalizedScopeBook) continue
+                }
+                if (skipCoveredByActive && !activeMap[item.book]?.get(item.chapter).isNullOrEmpty()) {
+                    continue
+                }
+
+                val matchInfo = evaluateConcordanceMatch(item, normQuery, terms, mode)
+                if (matchInfo != null) {
+                    val (occCount, matchedTerms) = matchInfo
+                    totalOccurrences += occCount
+                    matchedBooks.add(item.book)
+                    rawMatches.add(
+                        item.sortKey to ConcordanceMatch(
+                            verse = BibleVerse(
+                                book = item.book,
+                                chapter = item.chapter,
+                                verse = item.verse,
+                                textByVersion = mapOf(versionCode to item.text),
+                                strongCodes = item.strongCodes
+                            ),
+                            versionCode = versionCode,
+                            occurrenceCount = occCount,
+                            matchedTerms = matchedTerms
+                        )
+                    )
+                }
+            }
+        }
+
+        if (activeEntries.isNotEmpty()) {
+            processEntries(activeEntries, activeVersionCode, skipCoveredByActive = false)
+        }
+        if (fallbackEntries.isNotEmpty() && activeMap.size < BibleCatalog.allBooks.size) {
+            processEntries(fallbackEntries, FALLBACK_CODE, skipCoveredByActive = true)
+        }
+
+        if (rawMatches.size > 1) {
+            if (mode == ConcordanceSearchMode.ANY_WORD && terms.size > 1) {
+                rawMatches.sortWith(
+                    compareByDescending<Pair<Int, ConcordanceMatch>> { it.second.matchedTerms.size }
+                        .thenByDescending { it.second.occurrenceCount }
+                        .thenBy { it.first }
+                )
+            } else if (activeEntries.isNotEmpty() && fallbackEntries.isNotEmpty()) {
+                rawMatches.sortBy { it.first }
+            }
+        }
+
+        val matchesList = rawMatches.map { it.second }
+        ConcordanceSearchResult(
+            matches = matchesList,
+            totalOccurrences = totalOccurrences,
+            matchedVersesCount = matchesList.size,
+            matchedBooksCount = matchedBooks.size,
+            highlightTerms = if (mode == ConcordanceSearchMode.EXACT_PHRASE) emptyList() else terms,
+            exactHighlightPhrase = if (mode == ConcordanceSearchMode.EXACT_PHRASE) rawQuery.trim() else null
+        )
+    }
+
+    private fun evaluateConcordanceMatch(
+        item: PrecomputedVerseEntry,
+        normQuery: String,
+        terms: List<String>,
+        mode: ConcordanceSearchMode
+    ): Pair<Int, List<String>>? {
+        return when (mode) {
+            ConcordanceSearchMode.EXACT_PHRASE -> {
+                val paddedPhrase = SearchTextUtils.toPaddedPlainWords(normQuery)
+                val exactCount = countSubstringOccurrences(item.paddedPlainWords, paddedPhrase)
+                if (exactCount > 0) {
+                    exactCount to listOf(normQuery)
+                } else {
+                    val rawCount = countSubstringOccurrences(item.normalizedText, normQuery)
+                    if (rawCount > 0) rawCount to listOf(normQuery) else null
+                }
+            }
+
+            ConcordanceSearchMode.ALL_WORDS -> {
+                var total = 0
+                val found = ArrayList<String>(terms.size)
+                for (term in terms) {
+                    val cnt = countTermOccurrencesInPadded(item.paddedPlainWords, term)
+                    if (cnt <= 0) return null
+                    total += cnt
+                    found.add(term)
+                }
+                total to found
+            }
+
+            ConcordanceSearchMode.ANY_WORD -> {
+                var total = 0
+                val found = ArrayList<String>()
+                for (term in terms) {
+                    val cnt = countTermOccurrencesInPadded(item.paddedPlainWords, term)
+                    if (cnt > 0) {
+                        total += cnt
+                        found.add(term)
+                    }
+                }
+                if (total > 0) total to found else null
+            }
+        }
+    }
+
+    private fun countTermOccurrencesInPadded(paddedPlain: String, term: String): Int {
+        val token = if (term.length <= 3) " $term " else " $term"
+        return countSubstringOccurrences(paddedPlain, token)
+    }
+
+    private fun countSubstringOccurrences(haystack: String, needle: String): Int {
+        if (needle.isEmpty() || haystack.length < needle.length) return 0
+        var count = 0
+        var idx = haystack.indexOf(needle, startIndex = 0)
+        val step = (needle.length - 1).coerceAtLeast(1)
+        while (idx >= 0) {
+            count++
+            idx = haystack.indexOf(needle, startIndex = idx + step)
+        }
+        return count
+    }
+
     private fun getOrBuildSearchIndex(
         versionCode: String,
         map: BibleBookTextMap
@@ -470,13 +655,16 @@ class BibleJsonRepository(
                 val verseNums = versesMap.keys.sorted()
                 for (vNum in verseNums) {
                     val text = versesMap[vNum] ?: continue
+                    val normText = SearchTextUtils.normalizeForSearch(text)
                     result.add(
                         PrecomputedVerseEntry(
                             book = bName,
+                            testament = spec.testament,
                             chapter = chNum,
                             verse = vNum,
                             text = text,
-                            normalizedText = SearchTextUtils.normalizeForSearch(text),
+                            normalizedText = normText,
+                            paddedPlainWords = SearchTextUtils.toPaddedPlainWords(normText),
                             normalizedRef = "$normBookName $chNum:$vNum",
                             strongCodes = BibleCatalog.strongCodesFor(bName, chNum, vNum),
                             sortKey = bookIdx * 1_000_000 + chNum * 1_000 + vNum
@@ -737,7 +925,10 @@ class BibleJsonRepository(
             val rawBook = item.optString("book")
                 .ifBlank { item.optString("libro") }
                 .ifBlank { item.optString("book_name") }
+                .ifBlank { item.optString("BookName") }
                 .ifBlank { item.optString("name") }
+                .ifBlank { item.optString("abbrev") }
+                .ifBlank { item.optString("book_id") }
                 .trim()
             val chNum = item.optInt("chapter", item.optInt("capitulo", 0))
             val vNum = item.optInt("verse", item.optInt("versiculo", 0))
@@ -783,9 +974,14 @@ class BibleJsonRepository(
             val rawName = bookObj.optString("name")
                 .ifBlank { bookObj.optString("nombre") }
                 .ifBlank { bookObj.optString("book") }
+                .ifBlank { bookObj.optString("book_name") }
                 .ifBlank { bookObj.optString("abbrev") }
+                .ifBlank { bookObj.optString("abrev") }
+                .ifBlank { bookObj.optString("short_name") }
                 .trim()
-            val abbrev = bookObj.optString("abbrev").trim()
+            val abbrev = bookObj.optString("abbrev")
+                .ifBlank { bookObj.optString("abrev") }
+                .trim()
             val indexHint = if (indexHintEnabled) i else null
 
             val bookName = BibleCatalog.normalizeBookName(rawName, indexHint)

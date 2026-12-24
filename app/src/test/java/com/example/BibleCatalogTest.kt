@@ -716,8 +716,15 @@ class BibleCatalogTest {
 
         val resolved = com.example.data.BibleCommentaryCatalog.resolveEntries(previewState)
         assertTrue(resolved.size >= 15)
+        assertEquals("RVR1960", resolved.first { it.entry.id == "hebreos_4_12" }.versionCode)
+        assertEquals("RVR1960", resolved.first { it.entry.id == "efesios_6_17" }.versionCode)
+        assertEquals("RVR1960", resolved.first { it.entry.id == "juan_3_16" }.versionCode)
         resolved.forEach { item ->
-            assertEquals("RVR1960", item.versionCode)
+            val parsed = item.entry.parsedCanonical
+            val hasRvr1960 = parsed != null &&
+                rvr1960Map[parsed.book]?.get(parsed.chapter)?.containsKey(parsed.verse ?: 1) == true
+            val expectedCode = if (hasRvr1960) "RVR1960" else BibleJsonRepository.FALLBACK_CODE
+            assertEquals(expectedCode, item.versionCode)
             assertTrue(item.verseText.isNotBlank())
             assertTrue(item.entry.phraseNotes.isNotEmpty())
             item.entry.strongCodes.forEach { code ->
@@ -787,5 +794,373 @@ class BibleCatalogTest {
         assertEquals(com.example.data.AppTab.NOTAS, vm2.activeTab.value)
         assertTrue(vm2.noteDraft.value.titulo.contains("Hebreos 4:12"))
         assertTrue(vm2.noteDraft.value.contenido.contains("G3056"))
+    }
+
+    @Test
+    fun `parseReference supports abbreviations, dots, commas, ranges, and compact notation while rejecting invalid inputs`() {
+        val hebSpace = BibleCatalog.parseReference("heb 4 12")
+        assertNotNull(hebSpace)
+        assertEquals("Hebreos", hebSpace?.book)
+        assertEquals(4, hebSpace?.chapter)
+        assertEquals(12, hebSpace?.verse)
+
+        val corRange = BibleCatalog.parseReference("1 Cor 13:4-7")
+        assertNotNull(corRange)
+        assertEquals("1 Corintios", corRange?.book)
+        assertEquals(13, corRange?.chapter)
+        assertEquals(4, corRange?.verse)
+        assertEquals(7, corRange?.endVerse)
+
+        val jnDot = BibleCatalog.parseReference("Jn 3.16")
+        assertNotNull(jnDot)
+        assertEquals("Juan", jnDot?.book)
+        assertEquals(3, jnDot?.chapter)
+        assertEquals(16, jnDot?.verse)
+
+        val salDots = BibleCatalog.parseReference("Sal.23.1")
+        assertNotNull(salDots)
+        assertEquals("Salmos", salDots?.book)
+        assertEquals(23, salDots?.chapter)
+        assertEquals(1, salDots?.verse)
+
+        val oneCo = BibleCatalog.parseReference("1Co 13:4")
+        assertNotNull(oneCo)
+        assertEquals("1 Corintios", oneCo?.book)
+        assertEquals(13, oneCo?.chapter)
+        assertEquals(4, oneCo?.verse)
+
+        val jnCompact = BibleCatalog.parseReference("Jn3:16")
+        assertNotNull(jnCompact)
+        assertEquals("Juan", jnCompact?.book)
+        assertEquals(3, jnCompact?.chapter)
+        assertEquals(16, jnCompact?.verse)
+
+        val hebComma = BibleCatalog.parseReference("Hebreos 4,12")
+        assertNotNull(hebComma)
+        assertEquals("Hebreos", hebComma?.book)
+        assertEquals(4, hebComma?.chapter)
+        assertEquals(12, hebComma?.verse)
+
+        assertNull(BibleCatalog.parseReference("Judas 2"))
+        assertNull(BibleCatalog.parseReference("espada"))
+    }
+
+    @Test
+    fun `suggestReferences returns clickable canonical passages for partial book and chapter queries`() {
+        val hebSuggestions = BibleCatalog.suggestReferences("heb")
+        assertTrue(hebSuggestions.contains("Hebreos 4:12"))
+        assertTrue(hebSuggestions.contains("Hebreos 11:1"))
+
+        val corSuggestions = BibleCatalog.suggestReferences("1 cor")
+        assertTrue(corSuggestions.any { it.startsWith("1 Corintios 13:4") })
+
+        val salChapterSuggestions = BibleCatalog.suggestReferences("Sal 23")
+        assertTrue(salChapterSuggestions.contains("Salmos 23:1"))
+
+        val romSuggestions = BibleCatalog.suggestReferences("rom")
+        assertTrue(romSuggestions.contains("Romanos 8:28"))
+
+        assertTrue(BibleCatalog.suggestReferences("").isEmpty())
+    }
+
+    @Test
+    fun `customs catalog covers all 6 categories, resolves all RVR1909 citations, and filters accent-insensitively`() = runBlocking {
+        val catalog = com.example.data.BibleCustomsCatalog
+        val entries = catalog.entries
+
+        assertEquals(6, com.example.data.CustomsCategory.entries.size)
+        com.example.data.CustomsCategory.entries.forEach { category ->
+            assertTrue(
+                "Missing customs entries for ${category.label}",
+                entries.any { it.category == category }
+            )
+        }
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val rvr1909 = BibleJsonRepository(context).loadFallbackRvr1909()
+        entries.forEach { entry ->
+            assertTrue(entry.summary.isNotBlank())
+            assertTrue(entry.historicalCulturalContext.isNotBlank())
+            assertTrue(entry.interpretiveRelevance.isNotBlank())
+            assertTrue(entry.bibleRefs.isNotEmpty())
+            entry.bibleRefs.forEach { ref ->
+                val parsed = BibleCatalog.parsePassageStart(ref)
+                assertNotNull("Failed to parsePassageStart('$ref') in ${entry.id}", parsed)
+                val vNum = parsed?.verse ?: 1
+                val verseText = rvr1909[parsed!!.book]?.get(parsed.chapter)?.get(vNum)
+                assertTrue("Citation '$ref' missing in bundled RVR1909", !verseText.isNullOrBlank())
+            }
+        }
+
+        assertTrue(catalog.filter("tzitzit", null).any { it.id == "tunicas_mantos_y_tzitzit" })
+        assertTrue(catalog.filter("pascua", com.example.data.CustomsCategory.CULTO_FIESTAS).any { it.id == "pascua_pentecostes_tabernaculos" })
+        assertTrue(catalog.filter("juan 2:6", null).any { it.id == "aceites_y_purificacion" })
+        assertTrue(catalog.filter("consulta_inexistente_xyz", null).isEmpty())
+    }
+
+    @Test
+    fun `RevelacionViewModel preserves customs state, handles range compare queries, and sends customs to Biblia and Notes`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        vm1.selectTab(com.example.data.AppTab.USOS_COSTUMBRES)
+        vm1.updateCustomsQuery("desposorio")
+        vm1.selectCustomsCategory(com.example.data.CustomsCategory.VIDA_FAMILIAR)
+        vm1.selectCompareQuickReference("1 Cor 13:4-7")
+
+        val vm2 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.USOS_COSTUMBRES, vm2.activeTab.value)
+        assertEquals("desposorio", vm2.customsQuery.value)
+        assertEquals(com.example.data.CustomsCategory.VIDA_FAMILIAR, vm2.selectedCustomsCategory.value)
+        assertEquals("1 Corintios", vm2.compareBook.value)
+        assertEquals(13, vm2.compareChapter.value)
+        assertEquals(4, vm2.compareVerse.value)
+
+        vm2.openBibleReferenceFromCustoms("Mateo 1:18-19")
+        assertEquals(com.example.data.AppTab.BIBLIA, vm2.activeTab.value)
+        assertEquals("Mateo", vm2.selectedBook.value)
+        assertEquals(1, vm2.selectedChapter.value)
+        assertEquals(18, vm2.selectedVerseNumber.value)
+
+        val firstCustom = com.example.data.BibleCustomsCatalog.entries.first()
+        vm2.startNoteFromCustoms(firstCustom)
+        assertEquals(com.example.data.AppTab.NOTAS, vm2.activeTab.value)
+        assertTrue(vm2.noteDraft.value.titulo.contains("Costumbres"))
+        assertTrue(vm2.noteDraft.value.contenido.contains(firstCustom.interpretiveRelevance))
+    }
+
+    @Test
+    fun `apocalipsis 3_20 parses from abbreviations, appears in suggestions and customs catalog, and opens in Compare`() = runBlocking {
+        val apocAbbrev = BibleCatalog.parseReference("apoc 3 20")
+        assertNotNull(apocAbbrev)
+        assertEquals("Apocalipsis", apocAbbrev?.book)
+        assertEquals(3, apocAbbrev?.chapter)
+        assertEquals(20, apocAbbrev?.verse)
+
+        val apocFull = BibleCatalog.parseReference("Apocalipsis 3:20")
+        assertNotNull(apocFull)
+        assertEquals("Apocalipsis", apocFull?.book)
+        assertEquals(3, apocFull?.chapter)
+        assertEquals(20, apocFull?.verse)
+
+        val apocSuggestions = BibleCatalog.suggestReferences("apoc")
+        assertTrue(apocSuggestions.contains("Apocalipsis 3:20"))
+
+        val customsEntry = com.example.data.BibleCustomsCatalog.entries.firstOrNull {
+            it.id == "pan_vino_comidas_comunidad"
+        }
+        assertNotNull(customsEntry)
+        assertEquals(com.example.data.CustomsCategory.ALIMENTACION_VESTIMENTA, customsEntry?.category)
+        assertTrue(customsEntry?.bibleRefs?.contains("Apocalipsis 3:20") == true)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val jsonRepo = BibleJsonRepository(context)
+        val comparisonRepo = com.example.data.BibleComparisonRepository(jsonRepo)
+
+        // Verifica normalización canónica cuando un JSON externo usa claves "Apoc." o "Revelation"
+        comparisonRepo.registerVersionMap(
+            "TEST_APOC",
+            mapOf("Apoc." to mapOf(3 to mapOf(20 to "He aquí, yo estoy a la puerta y llamo.")))
+        )
+        comparisonRepo.registerVersionMap(
+            "TEST_REV",
+            mapOf("Revelation" to mapOf(3 to mapOf(20 to "Behold, I stand at the door, and knock.")))
+        )
+        val indexed = comparisonRepo.indexedVersions.value
+        assertEquals(
+            "He aquí, yo estoy a la puerta y llamo.",
+            comparisonRepo.lookupVerse(indexed, "TEST_APOC", "Apocalipsis", 3, 20)
+        )
+        assertEquals(
+            "Behold, I stand at the door, and knock.",
+            comparisonRepo.lookupVerse(indexed, "TEST_REV", "Apocalipsis", 3, 20)
+        )
+
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val vm = com.example.ui.RevelacionViewModel(
+            repository = app.revelacionRepository,
+            bibleJsonRepository = jsonRepo,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle()
+        )
+        vm.openCompareReferenceFromCustoms("Apocalipsis 3:20")
+        assertEquals(com.example.data.AppTab.COMPARAR_VERSICULO, vm.activeTab.value)
+        assertEquals("Apocalipsis", vm.compareBook.value)
+        assertEquals(3, vm.compareChapter.value)
+        assertEquals(20, vm.compareVerse.value)
+
+        // Al formatear para copiar sin texto cargado en traducciones faltantes, no incluye placeholders
+        val copied = vm.formatComparisonForCopy()
+        assertFalse(copied.contains("No disponible en", ignoreCase = true))
+    }
+
+    @Test
+    fun `SearchTextUtils highlights multiple terms accent-insensitively and preserves short word boundaries`() {
+        val style = androidx.compose.ui.text.SpanStyle(
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+        )
+        val highlighted = com.example.data.SearchTextUtils.buildHighlightedTermsText(
+            text = "La fe perfecta sin obras está muerta.",
+            terms = listOf("fe", "obras"),
+            exactPhrase = null,
+            highlightStyle = style
+        )
+        assertEquals(2, highlighted.spanStyles.size)
+        assertEquals(
+            "fe",
+            highlighted.text.substring(highlighted.spanStyles[0].start, highlighted.spanStyles[0].end)
+        )
+        assertEquals(
+            "obras",
+            highlighted.text.substring(highlighted.spanStyles[1].start, highlighted.spanStyles[1].end)
+        )
+    }
+
+    @Test
+    fun `BibleJsonRepository searchConcordance handles ALL_WORDS, ANY_WORD, EXACT_PHRASE, scopes, and counts`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = BibleJsonRepository(context)
+        val rvr1909 = repo.loadFallbackRvr1909()
+
+        val exactPhrase = repo.searchConcordance(
+            activeVersionCode = BibleJsonRepository.FALLBACK_CODE,
+            activeMap = rvr1909,
+            fallbackMap = emptyMap(),
+            rawQuery = "palabra de Dios",
+            mode = com.example.data.ConcordanceSearchMode.EXACT_PHRASE,
+            scopeType = com.example.data.ConcordanceScopeType.NT,
+            scopeBook = null
+        )
+        assertTrue(exactPhrase.matchedVersesCount > 0)
+        assertTrue(exactPhrase.totalOccurrences >= exactPhrase.matchedVersesCount)
+        assertTrue(exactPhrase.matches.all { BibleCatalog.bookSpec(it.verse.book)?.testament == Testament.NT })
+        assertTrue(exactPhrase.matches.any { it.verse.book == "Hebreos" && it.verse.chapter == 4 && it.verse.verse == 12 })
+
+        val allWordsBook = repo.searchConcordance(
+            activeVersionCode = BibleJsonRepository.FALLBACK_CODE,
+            activeMap = rvr1909,
+            fallbackMap = emptyMap(),
+            rawQuery = "fe obras",
+            mode = com.example.data.ConcordanceSearchMode.ALL_WORDS,
+            scopeType = com.example.data.ConcordanceScopeType.BOOK,
+            scopeBook = "Santiago"
+        )
+        assertTrue(allWordsBook.matchedVersesCount > 0)
+        assertEquals(1, allWordsBook.matchedBooksCount)
+        assertTrue(allWordsBook.matches.all { it.verse.book == "Santiago" })
+
+        val anyWordOt = repo.searchConcordance(
+            activeVersionCode = BibleJsonRepository.FALLBACK_CODE,
+            activeMap = rvr1909,
+            fallbackMap = emptyMap(),
+            rawQuery = "espada pacto",
+            mode = com.example.data.ConcordanceSearchMode.ANY_WORD,
+            scopeType = com.example.data.ConcordanceScopeType.OT,
+            scopeBook = null
+        )
+        assertTrue(anyWordOt.matchedVersesCount > 10)
+        assertTrue(anyWordOt.matches.all { BibleCatalog.bookSpec(it.verse.book)?.testament == Testament.OT })
+    }
+
+    @Test
+    fun `BibleCommentaryCatalog smart suggestions differentiate Verse vs Word_Topic, resolve canonical queries, and group multiple authors`() {
+        val resolved = com.example.data.BibleCommentaryCatalog.resolveEntries(
+            com.example.ui.ActiveBiblePreviewState()
+        )
+
+        // Referencias con distintas abreviaturas/separadores/rangos
+        val hebResolved = com.example.data.BibleCommentaryCatalog.filter(resolved, "heb 4 12")
+        assertEquals(2, hebResolved.size)
+        assertEquals(1, com.example.data.BibleCommentaryCatalog.groupByCanonicalPassage(hebResolved).size)
+
+        val apocResolved = com.example.data.BibleCommentaryCatalog.filter(resolved, "Apoc 3.20")
+        assertEquals(2, apocResolved.size)
+
+        val corResolved = com.example.data.BibleCommentaryCatalog.filter(resolved, "1 Cor 13:4-7")
+        assertEquals(2, corResolved.size)
+
+        val graceMatches = com.example.data.BibleCommentaryCatalog.filter(resolved, "gracia")
+        assertTrue(graceMatches.any { it.entry.id == "efesios_2_8_9" })
+
+        val apocSuggestions = com.example.data.BibleCommentaryCatalog.buildSmartSuggestions(resolved, "Apoc 3.20")
+        assertTrue(
+            apocSuggestions.any {
+                it.kind == com.example.data.CommentarySuggestionKind.VERSE &&
+                    it.displayTitle == "Apocalipsis 3:20"
+            }
+        )
+
+        val graceSuggestions = com.example.data.BibleCommentaryCatalog.buildSmartSuggestions(resolved, "gracia")
+        assertTrue(
+            graceSuggestions.any {
+                it.kind == com.example.data.CommentarySuggestionKind.TOPIC_WORD &&
+                    it.displayTitle.equals("Gracia", ignoreCase = true)
+            }
+        )
+    }
+
+    @Test
+    fun `RevelacionViewModel Concordancia jumps to exact chapter and verse in Biblia and preserves SavedStateHandle`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        vm1.selectTab(com.example.data.AppTab.CONCORDANCIA)
+        vm1.updateConcordanceQuery("espada")
+        vm1.selectConcordanceMode(com.example.data.ConcordanceSearchMode.EXACT_PHRASE)
+        vm1.selectConcordanceScopeBook("heb")
+
+        val vm2 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.CONCORDANCIA, vm2.activeTab.value)
+        assertEquals("espada", vm2.concordanceQuery.value)
+        assertEquals(com.example.data.ConcordanceSearchMode.EXACT_PHRASE, vm2.concordanceMode.value)
+        assertEquals(com.example.data.ConcordanceScopeType.BOOK, vm2.concordanceScopeType.value)
+        assertEquals("Hebreos", vm2.concordanceScopeBook.value)
+
+        val sampleMatch = com.example.data.ConcordanceMatch(
+            verse = com.example.data.BibleVerse(
+                book = "Hebreos",
+                chapter = 4,
+                verse = 12,
+                textByVersion = mapOf("RVR1960" to "Porque la palabra de Dios es viva y eficaz...")
+            ),
+            versionCode = "RVR1960",
+            occurrenceCount = 1,
+            matchedTerms = listOf("espada")
+        )
+        vm2.openBibleReferenceFromConcordance(sampleMatch)
+        assertEquals(com.example.data.AppTab.BIBLIA, vm2.activeTab.value)
+        assertEquals("Hebreos", vm2.selectedBook.value)
+        assertEquals(4, vm2.selectedChapter.value)
+        assertEquals(12, vm2.selectedVerseNumber.value)
     }
 }

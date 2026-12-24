@@ -10,6 +10,8 @@ import com.example.data.BibleBookTextMap
 import com.example.data.BibleCatalog
 import com.example.data.BibleCommentaryCatalog
 import com.example.data.BibleComparisonRepository
+import com.example.data.BibleCustomEntry
+import com.example.data.BibleCustomsCatalog
 import com.example.data.BibleDictionaryCatalog
 import com.example.data.BibleDictionaryEntry
 import com.example.data.BibleDictionaryRepository
@@ -22,12 +24,18 @@ import com.example.data.ResolvedBibleCommentary
 import com.example.data.BibleTypologyEntry
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
+import com.example.data.CommentarySearchSuggestion
 import com.example.data.CompareViewMode
 import com.example.data.ComparedVerseTranslation
+import com.example.data.ConcordanceMatch
+import com.example.data.ConcordanceScopeType
+import com.example.data.ConcordanceSearchMode
+import com.example.data.ConcordanceSearchResult
 import com.example.data.CrossReferenceCategory
 import com.example.data.CrossReferenceHarmonyEntry
 import com.example.data.CrossReferencesCatalog
 import com.example.data.CrossReferencesRepository
+import com.example.data.CustomsCategory
 import com.example.data.DictionaryCategory
 import com.example.data.HermeneuticsCatalog
 import com.example.data.HermeneuticsSection
@@ -229,6 +237,24 @@ class RevelacionViewModel(
             initialValue = null
         )
 
+    val bibleReferenceSuggestions: StateFlow<List<String>> = combine(
+        _bibleSearchQuery,
+        matchedReference
+    ) { query, parsedRef ->
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() || (parsedRef != null && parsedRef.verse != null)) {
+            emptyList()
+        } else {
+            BibleCatalog.suggestReferences(trimmed)
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
     val isWordSearchActive: StateFlow<Boolean> = combine(
         _bibleSearchQuery,
         matchedReference
@@ -291,7 +317,7 @@ class RevelacionViewModel(
             val parsedRef = BibleCatalog.parseReference(trimmed)
 
             if (trimmed.isNotEmpty() && parsedRef == null) {
-                if (trimmed.length >= 3) {
+                if (trimmed.length >= 2) {
                     delay(WORD_SEARCH_DEBOUNCE_MILLIS)
                 }
                 emit(
@@ -687,6 +713,32 @@ class RevelacionViewModel(
             initialValue = emptyList()
         )
 
+    val compareReferenceSuggestions: StateFlow<List<String>> = combine(
+        _compareReferenceQuery,
+        _compareBook,
+        _compareChapter,
+        _compareVerse
+    ) { query, book, chapter, verse ->
+        val trimmed = query.trim()
+        val activeFormatted = "$book $chapter:$verse"
+        if (trimmed.isEmpty() || trimmed.equals(activeFormatted, ignoreCase = true)) {
+            emptyList()
+        } else {
+            val suggestions = BibleCatalog.suggestReferences(trimmed)
+            if (suggestions.size == 1 && suggestions.first().equals(activeFormatted, ignoreCase = true)) {
+                emptyList()
+            } else {
+                suggestions
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
     // --- REFERENCIAS CRUZADAS ARMONIAS STATE ---
     private val _allCrossRefEntries = MutableStateFlow(CrossReferencesCatalog.defaultEntries)
     private val _crossRefQuery = MutableStateFlow(
@@ -810,15 +862,49 @@ class RevelacionViewModel(
             )
         )
 
-    val filteredCommentaries: StateFlow<List<ResolvedBibleCommentary>> = combine(
+    val commentarySuggestions: StateFlow<List<CommentarySearchSuggestion>> = combine(
         resolvedCommentaries,
         _commentaryQuery
     ) { entries, query ->
         entries to query
     }.flatMapLatest { (entries, query) ->
         flow {
-            if (query.trim().length >= 3) delay(MODULE_SEARCH_DEBOUNCE_MILLIS)
-            emit(BibleCommentaryCatalog.filter(entries, query))
+            if (query.trim().isEmpty()) {
+                emit(emptyList())
+            } else {
+                emit(BibleCommentaryCatalog.buildSmartSuggestions(entries, query))
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val filteredCommentaries: StateFlow<List<ResolvedBibleCommentary>> = combine(
+        resolvedCommentaries,
+        activeBiblePreviewState,
+        _commentaryQuery
+    ) { entries, previewState, query ->
+        Triple(entries, previewState, query)
+    }.flatMapLatest { (entries, previewState, query) ->
+        flow {
+            val trimmed = query.trim()
+            if (trimmed.length >= 3 && BibleCatalog.parseReference(trimmed) == null) {
+                delay(MODULE_SEARCH_DEBOUNCE_MILLIS)
+            }
+            val curated = BibleCommentaryCatalog.filter(entries, trimmed)
+            if (curated.isNotEmpty() || trimmed.isEmpty()) {
+                emit(curated)
+            } else {
+                val parsedRef = BibleCatalog.parseReference(trimmed)
+                val dynamic = parsedRef?.let {
+                    BibleCommentaryCatalog.buildDynamicReferenceFallback(it, previewState)
+                }
+                emit(if (dynamic != null) listOf(dynamic) else emptyList())
+            }
         }
     }
         .flowOn(Dispatchers.Default)
@@ -826,6 +912,114 @@ class RevelacionViewModel(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
             initialValue = BibleCommentaryCatalog.resolveEntries(ActiveBiblePreviewState())
+        )
+
+    // --- USOS Y COSTUMBRES STATE ---
+    private val _customsQuery = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_CUSTOMS_QUERY) ?: ""
+    )
+    val customsQuery: StateFlow<String> = _customsQuery.asStateFlow()
+
+    private val _selectedCustomsCategory = MutableStateFlow<CustomsCategory?>(
+        savedStateHandle.get<String>(STATE_CUSTOMS_CAT)
+            ?.let { name -> CustomsCategory.entries.firstOrNull { it.name == name } }
+    )
+    val selectedCustomsCategory: StateFlow<CustomsCategory?> = _selectedCustomsCategory.asStateFlow()
+
+    val filteredCustomsEntries: StateFlow<List<BibleCustomEntry>> = combine(
+        _customsQuery,
+        _selectedCustomsCategory
+    ) { query, category ->
+        query to category
+    }.flatMapLatest { (query, category) ->
+        flow {
+            if (query.trim().length >= 2) delay(MODULE_SEARCH_DEBOUNCE_MILLIS)
+            emit(BibleCustomsCatalog.filter(query, category))
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = BibleCustomsCatalog.entries
+        )
+
+    // --- CONCORDANCIA BÍBLICA STATE ---
+    private val _concordanceQuery = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_CONCORDANCE_QUERY) ?: ""
+    )
+    val concordanceQuery: StateFlow<String> = _concordanceQuery.asStateFlow()
+
+    private val _concordanceMode = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_CONCORDANCE_MODE)
+            ?.let { name -> ConcordanceSearchMode.entries.firstOrNull { it.name == name } }
+            ?: ConcordanceSearchMode.ANY_WORD
+    )
+    val concordanceMode: StateFlow<ConcordanceSearchMode> = _concordanceMode.asStateFlow()
+
+    private val _concordanceScopeType = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_CONCORDANCE_SCOPE_TYPE)
+            ?.let { name -> ConcordanceScopeType.entries.firstOrNull { it.name == name } }
+            ?: ConcordanceScopeType.ALL
+    )
+    val concordanceScopeType: StateFlow<ConcordanceScopeType> = _concordanceScopeType.asStateFlow()
+
+    private val _concordanceScopeBook = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_CONCORDANCE_SCOPE_BOOK) ?: "Hebreos"
+    )
+    val concordanceScopeBook: StateFlow<String> = _concordanceScopeBook.asStateFlow()
+
+    private val _concordanceVersionCode = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_CONCORDANCE_VERSION) ?: _selectedVersionCode.value
+    )
+    val concordanceVersionCode: StateFlow<String> = _concordanceVersionCode.asStateFlow()
+
+    val concordanceSearchResult: StateFlow<ConcordanceSearchResult> = combine(
+        bibleJsonRepository.indexedVersions,
+        _concordanceVersionCode,
+        _concordanceQuery,
+        _concordanceMode,
+        _concordanceScopeType,
+        _concordanceScopeBook
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val indexed = values[0] as Map<String, BibleBookTextMap>
+        val versionCode = values[1] as String
+        val query = values[2] as String
+        val mode = values[3] as ConcordanceSearchMode
+        val scopeType = values[4] as ConcordanceScopeType
+        val scopeBook = values[5] as String
+        Triple(indexed, versionCode, Triple(query, mode, scopeType to scopeBook))
+    }.flatMapLatest { (indexed, versionCode, params) ->
+        val (query, mode, scopePair) = params
+        val (scopeType, scopeBook) = scopePair
+        flow {
+            val trimmed = query.trim()
+            if (trimmed.isEmpty()) {
+                emit(ConcordanceSearchResult())
+            } else {
+                if (trimmed.length >= 2) {
+                    delay(WORD_SEARCH_DEBOUNCE_MILLIS)
+                }
+                emit(
+                    bibleJsonRepository.searchConcordance(
+                        activeVersionCode = versionCode,
+                        activeMap = indexed[versionCode].orEmpty(),
+                        fallbackMap = indexed[BibleJsonRepository.FALLBACK_CODE].orEmpty(),
+                        rawQuery = trimmed,
+                        mode = mode,
+                        scopeType = scopeType,
+                        scopeBook = scopeBook
+                    )
+                )
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = ConcordanceSearchResult()
         )
 
     // --- NOTAS STATE ---
@@ -1029,6 +1223,31 @@ class RevelacionViewModel(
             savedStateHandle[STATE_BOOK] = parsedRef.book
             savedStateHandle[STATE_CHAPTER] = parsedRef.chapter
             savedStateHandle[STATE_VERSE] = parsedRef.verse ?: -1
+        }
+    }
+
+    fun selectBibleReferenceSuggestion(reference: String) {
+        val parsed = BibleCatalog.parsePassageStart(reference) ?: return
+        _selectedBook.value = parsed.book
+        _selectedChapter.value = parsed.chapter
+        _selectedVerseNumber.value = parsed.verse ?: 1
+        _bibleSearchQuery.value = ""
+        savedStateHandle[STATE_BOOK] = parsed.book
+        savedStateHandle[STATE_CHAPTER] = parsed.chapter
+        savedStateHandle[STATE_VERSE] = parsed.verse ?: 1
+        savedStateHandle[STATE_BIBLE_QUERY] = ""
+    }
+
+    fun confirmBibleSearch() {
+        val parsed = BibleCatalog.parseReference(_bibleSearchQuery.value)
+        if (parsed != null) {
+            val targetVerse = parsed.verse ?: 1
+            _selectedBook.value = parsed.book
+            _selectedChapter.value = parsed.chapter
+            _selectedVerseNumber.value = targetVerse
+            savedStateHandle[STATE_BOOK] = parsed.book
+            savedStateHandle[STATE_CHAPTER] = parsed.chapter
+            savedStateHandle[STATE_VERSE] = targetVerse
         }
     }
 
@@ -1383,7 +1602,7 @@ class RevelacionViewModel(
     }
 
     fun selectCompareQuickReference(reference: String) {
-        val parsed = BibleCatalog.parseReference(reference)
+        val parsed = BibleCatalog.parsePassageStart(reference)
         if (parsed != null) {
             val maxV = comparisonRepo.chapterVerseCount(
                 comparisonRepo.indexedVersions.value,
@@ -1392,6 +1611,19 @@ class RevelacionViewModel(
             )
             val targetVerse = (parsed.verse ?: 1).coerceIn(1, maxV)
             persistCompareSelection(parsed.book, parsed.chapter, targetVerse, "${parsed.book} ${parsed.chapter}:$targetVerse")
+        }
+    }
+
+    fun confirmCompareReferenceQuery() {
+        val current = _compareReferenceQuery.value.trim()
+        val parsed = BibleCatalog.parseReference(current)
+        if (parsed != null) {
+            selectCompareQuickReference(current)
+            return
+        }
+        val firstSuggestion = compareReferenceSuggestions.value.firstOrNull()
+        if (firstSuggestion != null) {
+            selectCompareQuickReference(firstSuggestion)
         }
     }
 
@@ -1702,6 +1934,21 @@ class RevelacionViewModel(
         savedStateHandle[STATE_COMMENTARY_QUERY] = query
     }
 
+    fun selectCommentarySuggestion(suggestion: CommentarySearchSuggestion) {
+        _commentaryQuery.value = suggestion.queryValue
+        savedStateHandle[STATE_COMMENTARY_QUERY] = suggestion.queryValue
+    }
+
+    fun confirmCommentarySearch() {
+        val trimmed = _commentaryQuery.value.trim()
+        val parsed = BibleCatalog.parseReference(trimmed)
+        if (parsed != null) {
+            val canonical = BibleCommentaryCatalog.formatCanonicalReference(parsed)
+            _commentaryQuery.value = canonical
+            savedStateHandle[STATE_COMMENTARY_QUERY] = canonical
+        }
+    }
+
     fun clearCommentaryQuery() {
         _commentaryQuery.value = ""
         savedStateHandle[STATE_COMMENTARY_QUERY] = ""
@@ -1716,6 +1963,7 @@ class RevelacionViewModel(
         val entry = item.entry
         val content = buildString {
             appendLine("Comentarios Bíblicos · ${entry.reference} (${item.versionCode})")
+            appendLine("Fuente: ${entry.sourceAuthor}")
             appendLine(entry.sectionTitle)
             appendLine()
             appendLine("Texto bíblico (${item.versionCode}):")
@@ -1729,6 +1977,13 @@ class RevelacionViewModel(
                 val strongSuffix = note.strongCode?.let { " [$it]" }.orEmpty()
                 appendLine("- «${note.phrase}»$strongSuffix: ${note.grammaticalAndLiterarySense}")
             }
+            appendLine()
+            appendLine("Aplicación práctica:")
+            appendLine(entry.practicalApplication)
+            if (entry.crossReferences.isNotEmpty()) {
+                appendLine()
+                appendLine("Referencias cruzadas: ${entry.crossReferences.joinToString(", ")}")
+            }
             if (entry.strongCodes.isNotEmpty()) {
                 appendLine()
                 appendLine("Códigos Strong relacionados: ${entry.strongCodes.joinToString(", ")}")
@@ -1739,6 +1994,149 @@ class RevelacionViewModel(
         _noteDraft.value = NoteDraft(
             id = repository.generateNoteId(),
             titulo = "Comentario: ${entry.reference}",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        selectTab(AppTab.NOTAS)
+    }
+
+    fun updateConcordanceQuery(query: String) {
+        _concordanceQuery.value = query
+        savedStateHandle[STATE_CONCORDANCE_QUERY] = query
+    }
+
+    fun clearConcordanceQuery() {
+        _concordanceQuery.value = ""
+        savedStateHandle[STATE_CONCORDANCE_QUERY] = ""
+    }
+
+    fun selectConcordanceMode(mode: ConcordanceSearchMode) {
+        _concordanceMode.value = mode
+        savedStateHandle[STATE_CONCORDANCE_MODE] = mode.name
+    }
+
+    fun selectConcordanceScopeType(scopeType: ConcordanceScopeType) {
+        _concordanceScopeType.value = scopeType
+        savedStateHandle[STATE_CONCORDANCE_SCOPE_TYPE] = scopeType.name
+    }
+
+    fun selectConcordanceScopeBook(book: String) {
+        val canonical = BibleCatalog.normalizeBookName(book) ?: book
+        _concordanceScopeBook.value = canonical
+        _concordanceScopeType.value = ConcordanceScopeType.BOOK
+        savedStateHandle[STATE_CONCORDANCE_SCOPE_BOOK] = canonical
+        savedStateHandle[STATE_CONCORDANCE_SCOPE_TYPE] = ConcordanceScopeType.BOOK.name
+    }
+
+    fun selectConcordanceVersion(code: String) {
+        _concordanceVersionCode.value = code
+        savedStateHandle[STATE_CONCORDANCE_VERSION] = code
+        viewModelScope.launch {
+            val option = compareAvailableVersions.value.firstOrNull { it.code == code }
+            if (option != null) {
+                bibleJsonRepository.loadVersion(option)
+            }
+        }
+    }
+
+    fun openBibleReferenceFromConcordance(match: ConcordanceMatch) {
+        val verse = match.verse
+        _bibleSearchQuery.value = ""
+        _selectedBook.value = verse.book
+        _selectedChapter.value = verse.chapter
+        _selectedVerseNumber.value = verse.verse
+        savedStateHandle[STATE_BIBLE_QUERY] = ""
+        savedStateHandle[STATE_BOOK] = verse.book
+        savedStateHandle[STATE_CHAPTER] = verse.chapter
+        savedStateHandle[STATE_VERSE] = verse.verse
+        selectTab(AppTab.BIBLIA)
+    }
+
+    fun startNoteFromConcordance(match: ConcordanceMatch) {
+        val verse = match.verse
+        val verseText = verse.textForVersion(match.versionCode)
+        _selectedNoteId.value = null
+        val content = buildString {
+            appendLine("Concordancia · ${verse.reference} (${match.versionCode})")
+            if (_concordanceQuery.value.isNotBlank()) {
+                appendLine("Búsqueda: «${_concordanceQuery.value.trim()}» (${_concordanceMode.value.label})")
+            }
+            appendLine()
+            appendLine("«$verseText»")
+            if (verse.strongCodes.isNotEmpty()) {
+                appendLine()
+                appendLine("Términos Strong: ${verse.strongCodes.joinToString(", ")}")
+            }
+            appendLine()
+            appendLine("Reflexiones personales:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Concordancia: ${verse.reference}",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        selectTab(AppTab.NOTAS)
+    }
+
+    fun updateCustomsQuery(query: String) {
+        _customsQuery.value = query
+        savedStateHandle[STATE_CUSTOMS_QUERY] = query
+    }
+
+    fun selectCustomsCategory(category: CustomsCategory?) {
+        _selectedCustomsCategory.value = category
+        savedStateHandle[STATE_CUSTOMS_CAT] = category?.name
+    }
+
+    fun clearCustomsFilters() {
+        _customsQuery.value = ""
+        _selectedCustomsCategory.value = null
+        savedStateHandle[STATE_CUSTOMS_QUERY] = ""
+        savedStateHandle[STATE_CUSTOMS_CAT] = null
+    }
+
+    fun openBibleReferenceFromCustoms(reference: String) {
+        openBibleReferenceFromHarmony(reference)
+    }
+
+    fun openCompareReferenceFromCustoms(reference: String) {
+        openCompareReferenceFromTypology(reference)
+    }
+
+    fun startNoteFromCustoms(entry: BibleCustomEntry) {
+        _selectedNoteId.value = null
+        val previewState = activeBiblePreviewState.value
+        val content = buildString {
+            appendLine("Usos y Costumbres · ${entry.title}")
+            appendLine("Categoría: ${entry.category.label} · ${entry.periodTag}")
+            appendLine()
+            appendLine("Resumen:")
+            appendLine(entry.summary)
+            appendLine()
+            appendLine("Contexto histórico-cultural:")
+            appendLine(entry.historicalCulturalContext)
+            appendLine()
+            appendLine("Relevancia para interpretar el pasaje:")
+            appendLine(entry.interpretiveRelevance)
+            appendLine()
+            appendLine("Citas bíblicas:")
+            entry.bibleRefs.forEach { ref ->
+                val preview = previewState.lookupVersePreview(ref)
+                if (preview != null) {
+                    appendLine("- $ref (${preview.first}): «${preview.second}»")
+                } else {
+                    appendLine("- $ref")
+                }
+            }
+            appendLine()
+            appendLine("Reflexiones personales:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Costumbres: ${entry.title}",
             contenido = content,
             isEditingExisting = false
         )
@@ -1943,7 +2341,7 @@ class RevelacionViewModel(
     private companion object {
         const val TAG = "RevelacionVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
-        const val WORD_SEARCH_DEBOUNCE_MILLIS = 100L
+        const val WORD_SEARCH_DEBOUNCE_MILLIS = 120L
         const val MODULE_SEARCH_DEBOUNCE_MILLIS = 60L
 
         const val STATE_ACTIVE_TAB = "active_tab"
@@ -1976,5 +2374,12 @@ class RevelacionViewModel(
         const val STATE_TYPOLOGY_CAT = "typology_cat"
         const val STATE_NUMEROLOGY_QUERY = "numerology_query"
         const val STATE_COMMENTARY_QUERY = "commentary_query"
+        const val STATE_CUSTOMS_QUERY = "customs_query"
+        const val STATE_CUSTOMS_CAT = "customs_cat"
+        const val STATE_CONCORDANCE_QUERY = "concordance_query"
+        const val STATE_CONCORDANCE_MODE = "concordance_mode"
+        const val STATE_CONCORDANCE_SCOPE_TYPE = "concordance_scope_type"
+        const val STATE_CONCORDANCE_SCOPE_BOOK = "concordance_scope_book"
+        const val STATE_CONCORDANCE_VERSION = "concordance_version"
     }
 }

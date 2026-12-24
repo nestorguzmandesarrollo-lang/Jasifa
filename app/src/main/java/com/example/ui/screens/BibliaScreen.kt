@@ -119,6 +119,7 @@ fun BibliaScreen(
     loadedChaptersForBook: Set<Int>,
     searchQuery: String,
     matchedReference: ParsedBibleReference?,
+    referenceSuggestions: List<String> = emptyList(),
     isWordSearchActive: Boolean,
     isBibleLoading: Boolean,
     bibleDownloadState: BibleDownloadState,
@@ -128,6 +129,8 @@ fun BibliaScreen(
     onSelectChapter: (Int) -> Unit,
     onSelectVerse: (Int?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onSelectReferenceSuggestion: (String) -> Unit = {},
+    onConfirmSearch: () -> Unit = {},
     onOpenSearchResult: (BibleVerse) -> Unit,
     onRetryDownload: () -> Unit,
     onInspectJsonFile: (Uri, (Result<BibleJsonPreview>) -> Unit) -> Unit,
@@ -146,6 +149,7 @@ fun BibliaScreen(
     val focusManager = LocalFocusManager.current
     val mainListState = rememberLazyListState()
     val chapterRowState = rememberLazyListState()
+    val verseRowState = rememberLazyListState()
 
     val activeVersionOption = versions.firstOrNull { it.code == selectedVersionCode } ?: versions.first()
     val activeBookSpec = BibleCatalog.bookSpec(selectedBook)
@@ -164,6 +168,7 @@ fun BibliaScreen(
         if (!isWordSearchActive && selectedVerseNumber != null && verses.isNotEmpty()) {
             val verseIdx = verses.indexOfFirst { it.verse == selectedVerseNumber }
             if (verseIdx >= 0) {
+                verseRowState.animateScrollToItem(verseIdx)
                 mainListState.animateScrollToItem(index = 3 + verseIdx)
             }
         }
@@ -217,7 +222,10 @@ fun BibliaScreen(
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchQueryChange("") }) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.testTag("biblia_clear_search")
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = "Limpiar búsqueda"
@@ -226,7 +234,12 @@ fun BibliaScreen(
                         }
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            focusManager.clearFocus()
+                            onConfirmSearch()
+                        }
+                    ),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -239,6 +252,37 @@ fun BibliaScreen(
                         .fillMaxWidth()
                         .testTag("biblia_search_input")
                 )
+
+                if (referenceSuggestions.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Ir directo a cita:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = BibliaGold
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(
+                                items = referenceSuggestions,
+                                key = { it },
+                                contentType = { "biblia_ref_suggestion" }
+                            ) { suggestion ->
+                                CompactGoldPillChip(
+                                    label = suggestion,
+                                    leadingIcon = Icons.Rounded.MenuBook,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        onSelectReferenceSuggestion(suggestion)
+                                    },
+                                    containerColor = BibliaNightBg,
+                                    contentColor = BibliaGold,
+                                    borderColor = BibliaGold.copy(alpha = 0.65f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("biblia_suggestion_$suggestion")
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (matchedReference != null) {
                     Surface(
@@ -254,9 +298,14 @@ fun BibliaScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val verseSuffix = when {
+                                matchedReference.verse != null && matchedReference.endVerse != null && matchedReference.endVerse > matchedReference.verse ->
+                                    ":${matchedReference.verse}-${matchedReference.endVerse}"
+                                matchedReference.verse != null -> ":${matchedReference.verse}"
+                                else -> ""
+                            }
                             Text(
-                                text = "Referencia abierta: ${matchedReference.book} ${matchedReference.chapter}" +
-                                    (matchedReference.verse?.let { ":$it" } ?: ""),
+                                text = "Referencia abierta: ${matchedReference.book} ${matchedReference.chapter}$verseSuffix",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = BibliaGold
                             )
@@ -462,6 +511,7 @@ fun BibliaScreen(
                                 }
 
                                 LazyRow(
+                                    state = verseRowState,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -582,7 +632,8 @@ fun BibliaScreen(
                         loadedChaptersForBook = loadedChaptersForBook,
                         onSelectChapter = onSelectChapter,
                         onRetryDownload = onRetryDownload,
-                        onOpenImportDialog = { showAddVersionDialog = true }
+                        onOpenImportDialog = { showAddVersionDialog = true },
+                        onClearSearch = { onSearchQueryChange("") }
                     )
                 }
             }
@@ -595,7 +646,17 @@ fun BibliaScreen(
                 ) { verse ->
                     val actualVersionCode = verse.activeVersionKey(selectedVersionCode)
                     val text = verse.textForVersion(actualVersionCode)
-                    val isHighlighted = !isWordSearchActive && selectedVerseNumber == verse.verse
+                    val rangeStart = matchedReference?.verse
+                    val rangeEnd = matchedReference?.endVerse
+                    val isHighlighted = if (!isWordSearchActive) {
+                        if (rangeStart != null && rangeEnd != null) {
+                            verse.verse in rangeStart..rangeEnd
+                        } else {
+                            selectedVerseNumber == verse.verse
+                        }
+                    } else {
+                        false
+                    }
 
                     VerseReadingCard(
                         verse = verse,
@@ -936,7 +997,8 @@ private fun MissingChapterOrEmptyCard(
     loadedChaptersForBook: Set<Int>,
     onSelectChapter: (Int) -> Unit,
     onRetryDownload: () -> Unit,
-    onOpenImportDialog: () -> Unit
+    onOpenImportDialog: () -> Unit,
+    onClearSearch: () -> Unit
 ) {
     Surface(
         color = BibliaCardBg,
@@ -979,6 +1041,22 @@ private fun MissingChapterOrEmptyCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+
+            if (isWordSearchActive) {
+                Button(
+                    onClick = onClearSearch,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = BibliaGold,
+                        contentColor = BibliaNightBg
+                    ),
+                    modifier = Modifier.testTag("biblia_empty_clear_search")
+                ) {
+                    Text(
+                        text = "Limpiar búsqueda",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
 
             if (!isWordSearchActive && loadedChaptersForBook.isNotEmpty()) {
                 Text(
