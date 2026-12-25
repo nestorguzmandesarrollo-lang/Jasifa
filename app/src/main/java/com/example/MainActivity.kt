@@ -95,6 +95,7 @@ import com.example.data.BibleJsonRepository
 import com.example.data.CrossReferencesRepository
 import com.example.data.RevelacionRepository
 import com.example.ui.RevelacionViewModel
+import com.example.ui.components.GlobalFontSizeBar
 import com.example.ui.screens.BibliaScreen
 import com.example.ui.screens.ComentariosBiblicosScreen
 import com.example.ui.screens.CompararVersiculoScreen
@@ -116,6 +117,7 @@ import com.example.ui.theme.RadiantCreamGold
 import com.example.ui.theme.RevelationGold
 import com.example.ui.theme.RevelacionTheme
 import com.example.ui.theme.SlateSanctuary
+import com.example.ui.theme.scaledTypography
 import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
@@ -320,7 +322,8 @@ fun RevelacionAppShell() {
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 var showModulesMenu by remember { mutableStateOf(false) }
-                CenterAlignedTopAppBar(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    CenterAlignedTopAppBar(
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
                         containerColor = SlateSanctuary,
                         titleContentColor = RadiantCreamGold
@@ -454,6 +457,12 @@ fun RevelacionAppShell() {
                         }
                     }
                 )
+                    GlobalFontSizeBar(
+                        fontSizeSp = bibleVerseFontSizeSp,
+                        onDecreaseFontSize = viewModel::decreaseBibleVerseFontSize,
+                        onIncreaseFontSize = viewModel::increaseBibleVerseFontSize
+                    )
+                }
             },
             bottomBar = {
                 if (!isWideScreen) {
@@ -522,6 +531,10 @@ fun RevelacionAppShell() {
                             .fillMaxHeight()
                     }
 
+                    val contentTypography = remember(bibleVerseFontSizeSp) {
+                        scaledTypography(bibleVerseFontSizeSp)
+                    }
+                    MaterialTheme(typography = contentTypography) {
                     when (activeTab) {
                         AppTab.BIBLIA -> BibliaScreen(
                             versions = versions,
@@ -539,9 +552,6 @@ fun RevelacionAppShell() {
                             isBibleLoading = isBibleLoading,
                             bibleDownloadState = bibleDownloadState,
                             verses = filteredVerses,
-                            verseFontSizeSp = bibleVerseFontSizeSp,
-                            onDecreaseFontSize = viewModel::decreaseBibleVerseFontSize,
-                            onIncreaseFontSize = viewModel::increaseBibleVerseFontSize,
                             onSelectVersion = viewModel::selectVersion,
                             onSelectBook = viewModel::selectBook,
                             onSelectChapter = viewModel::selectChapter,
@@ -570,7 +580,10 @@ fun RevelacionAppShell() {
                             modifier = contentModifier
                         )
 
-                        AppTab.LOGOS -> LogosScreen(modifier = contentModifier)
+                        AppTab.LOGOS -> LogosScreen(
+                            fontSizeSp = bibleVerseFontSizeSp,
+                            modifier = contentModifier
+                        )
 
                         AppTab.TEOLOGIA -> TeologiaScreen(
                             query = theologyQuery,
@@ -782,6 +795,7 @@ fun RevelacionAppShell() {
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
+                    }
                     }
                 }
             }

@@ -59,6 +59,7 @@
     <string name="biblia_font_increase_label">A+</string>
     <string name="biblia_font_decrease_cd">Disminuir tamaño de letra</string>
     <string name="biblia_font_increase_cd">Aumentar tamaño de letra</string>
+    <string name="biblia_font_global_label">Tamaño de lectura · %1$d sp</string>
 
     <!-- Strong -->
     <string name="strong_search_hint">Buscar código (H1697, G3056) o palabra…</string>

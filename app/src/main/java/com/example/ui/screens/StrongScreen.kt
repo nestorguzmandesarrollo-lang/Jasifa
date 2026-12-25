@@ -301,7 +301,7 @@ private fun StrongEntryCard(
 
                 Text(
                     text = entry.originalWord,
-                    fontSize = 22.sp,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = RadiantCreamGold,
                     fontWeight = FontWeight.SemiBold
                 )

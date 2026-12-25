@@ -1165,7 +1165,7 @@ class BibleCatalogTest {
     }
 
     @Test
-    fun `RevelacionViewModel Bible verse font size steps by 2sp, clamps 14 to 30, and persists across chapter change and restart`() {
+    fun `RevelacionViewModel global font size steps by 2sp, clamps 12 to 30, scales typography proportionally, and persists across tabs and restart`() {
         val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
         if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
             com.google.firebase.FirebaseApp.initializeApp(app)
@@ -1185,16 +1185,32 @@ class BibleCatalogTest {
         assertEquals(16, vm1.bibleVerseFontSizeSp.value)
         vm1.decreaseBibleVerseFontSize()
         assertEquals(14, vm1.bibleVerseFontSizeSp.value)
-        // Clamped at minimum 14
         vm1.decreaseBibleVerseFontSize()
-        assertEquals(14, vm1.bibleVerseFontSizeSp.value)
+        assertEquals(12, vm1.bibleVerseFontSizeSp.value)
+        // Clamped at minimum 12
+        vm1.decreaseBibleVerseFontSize()
+        assertEquals(12, vm1.bibleVerseFontSizeSp.value)
+
+        val minTypography = com.example.ui.theme.scaledTypography(12)
+        assertEquals(12f, minTypography.bodyLarge.fontSize.value, 0.01f)
+        assertEquals(12f * 1.55f, minTypography.bodyLarge.lineHeight.value, 0.05f)
 
         repeat(10) { vm1.increaseBibleVerseFontSize() }
         assertEquals(30, vm1.bibleVerseFontSizeSp.value)
+        val maxTypography = com.example.ui.theme.scaledTypography(30)
+        assertEquals(30f, maxTypography.bodyLarge.fontSize.value, 0.01f)
+        assertEquals(30f * 1.55f, maxTypography.bodyLarge.lineHeight.value, 0.05f)
+        assertTrue(maxTypography.bodyMedium.fontSize.value > 20f)
+        assertTrue(maxTypography.titleMedium.fontSize.value > 24f)
 
-        // Step down to 22 and switch chapter/book
+        // Step down to 22 and switch sections/chapters
         repeat(4) { vm1.decreaseBibleVerseFontSize() }
         assertEquals(22, vm1.bibleVerseFontSizeSp.value)
+        vm1.selectTab(com.example.data.AppTab.STRONG)
+        assertEquals(22, vm1.bibleVerseFontSizeSp.value)
+        vm1.selectTab(com.example.data.AppTab.TEOLOGIA)
+        assertEquals(22, vm1.bibleVerseFontSizeSp.value)
+        vm1.selectTab(com.example.data.AppTab.BIBLIA)
         vm1.selectBook("Salmos")
         vm1.selectChapter(23)
         assertEquals(22, vm1.bibleVerseFontSizeSp.value)

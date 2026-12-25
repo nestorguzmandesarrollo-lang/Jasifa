@@ -1097,7 +1097,7 @@ class BibleJsonRepository(
         private const val PREFS_NAME = "jasifa_bible_versions"
         private const val KEY_CUSTOM_VERSIONS = "custom_versions"
         private const val KEY_BIBLE_FONT_SIZE_SP = "bible_verse_font_size_sp"
-        const val MIN_BIBLE_FONT_SIZE_SP = 14
+        const val MIN_BIBLE_FONT_SIZE_SP = 12
         const val MAX_BIBLE_FONT_SIZE_SP = 30
         const val DEFAULT_BIBLE_FONT_SIZE_SP = 18
         const val STEP_BIBLE_FONT_SIZE_SP = 2

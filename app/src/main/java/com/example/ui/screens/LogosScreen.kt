@@ -42,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ private const val LOGOS_HOME_URL = "https://logosklogos.com"
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun LogosScreen(
+    fontSizeSp: Int = 18,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -77,6 +79,10 @@ fun LogosScreen(
     var canGoForward by remember { mutableStateOf(false) }
     var hasLoadError by remember { mutableStateOf(false) }
 
+    val targetTextZoom = remember(fontSizeSp) {
+        ((fontSizeSp / 18f) * 100f).toInt().coerceIn(65, 175)
+    }
+
     val webView = remember(context) {
         WebView(context).apply {
             settings.javaScriptEnabled = true
@@ -84,6 +90,7 @@ fun LogosScreen(
             settings.loadsImagesAutomatically = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
+            settings.textZoom = targetTextZoom
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -119,6 +126,10 @@ fun LogosScreen(
             }
             loadUrl(LOGOS_HOME_URL)
         }
+    }
+
+    LaunchedEffect(webView, targetTextZoom) {
+        webView.settings.textZoom = targetTextZoom
     }
 
     DisposableEffect(webView) {

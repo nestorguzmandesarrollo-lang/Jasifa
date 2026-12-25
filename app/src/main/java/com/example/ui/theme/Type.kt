@@ -104,3 +104,41 @@ val Typography = Typography(
         letterSpacing = 0.4.sp
     )
 )
+
+fun scaledTypography(baseFontSizeSp: Int): Typography {
+    val clampedSp = baseFontSizeSp.coerceIn(12, 30)
+    val scale = clampedSp / 18f
+
+    fun scaleStyle(
+        base: TextStyle,
+        baseSizeSp: Float,
+        lineHeightFactor: Float,
+        minSp: Float,
+        maxSp: Float
+    ): TextStyle {
+        val newSize = (baseSizeSp * scale).coerceIn(minSp, maxSp)
+        return base.copy(
+            fontSize = newSize.sp,
+            lineHeight = (newSize * lineHeightFactor).sp
+        )
+    }
+
+    return Typography.copy(
+        displaySmall = scaleStyle(Typography.displaySmall, 30f, 1.25f, 20f, 40f),
+        headlineLarge = scaleStyle(Typography.headlineLarge, 28f, 1.28f, 18f, 38f),
+        headlineMedium = scaleStyle(Typography.headlineMedium, 24f, 1.30f, 16f, 36f),
+        headlineSmall = scaleStyle(Typography.headlineSmall, 20f, 1.32f, 14f, 32f),
+        titleLarge = scaleStyle(Typography.titleLarge, 18f, 1.35f, 13f, 30f),
+        titleMedium = scaleStyle(Typography.titleMedium, 16f, 1.38f, 12f, 27f),
+        titleSmall = scaleStyle(Typography.titleSmall, 14f, 1.40f, 11f, 24f),
+        bodyLarge = Typography.bodyLarge.copy(
+            fontSize = clampedSp.sp,
+            lineHeight = (clampedSp * 1.55f).sp
+        ),
+        bodyMedium = scaleStyle(Typography.bodyMedium, 14f, 1.48f, 10.5f, 25f),
+        bodySmall = scaleStyle(Typography.bodySmall, 12f, 1.45f, 9.5f, 21f),
+        labelLarge = scaleStyle(Typography.labelLarge, 13f, 1.38f, 10.5f, 18f),
+        labelMedium = scaleStyle(Typography.labelMedium, 12f, 1.36f, 9.5f, 16.5f),
+        labelSmall = scaleStyle(Typography.labelSmall, 11f, 1.35f, 9f, 15f)
+    )
+}
