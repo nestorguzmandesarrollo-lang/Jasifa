@@ -222,6 +222,7 @@ fun RevelacionAppShell() {
     val isBibleLoading by viewModel.isBibleLoading.collectAsStateWithLifecycle()
     val bibleDownloadState by viewModel.bibleDownloadState.collectAsStateWithLifecycle()
     val filteredVerses by viewModel.filteredVerses.collectAsStateWithLifecycle()
+    val bibleVerseFontSizeSp by viewModel.bibleVerseFontSizeSp.collectAsStateWithLifecycle()
 
     val strongQuery by viewModel.strongQuery.collectAsStateWithLifecycle()
     val strongLanguage by viewModel.strongLanguage.collectAsStateWithLifecycle()
@@ -538,6 +539,9 @@ fun RevelacionAppShell() {
                             isBibleLoading = isBibleLoading,
                             bibleDownloadState = bibleDownloadState,
                             verses = filteredVerses,
+                            verseFontSizeSp = bibleVerseFontSizeSp,
+                            onDecreaseFontSize = viewModel::decreaseBibleVerseFontSize,
+                            onIncreaseFontSize = viewModel::increaseBibleVerseFontSize,
                             onSelectVersion = viewModel::selectVersion,
                             onSelectBook = viewModel::selectBook,
                             onSelectChapter = viewModel::selectChapter,

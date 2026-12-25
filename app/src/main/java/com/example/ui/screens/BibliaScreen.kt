@@ -81,15 +81,20 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.BibleCatalog
 import com.example.data.BibleJsonPreview
+import com.example.data.BibleJsonRepository
 import com.example.data.BibleVerse
 import com.example.data.BibleVersionOption
 import com.example.data.ParsedBibleReference
@@ -124,6 +129,9 @@ fun BibliaScreen(
     isBibleLoading: Boolean,
     bibleDownloadState: BibleDownloadState,
     verses: List<BibleVerse>,
+    verseFontSizeSp: Int = BibleJsonRepository.DEFAULT_BIBLE_FONT_SIZE_SP,
+    onDecreaseFontSize: () -> Unit = {},
+    onIncreaseFontSize: () -> Unit = {},
     onSelectVersion: (String) -> Unit,
     onSelectBook: (String) -> Unit,
     onSelectChapter: (Int) -> Unit,
@@ -662,8 +670,13 @@ fun BibliaScreen(
                         verse = verse,
                         versionCode = actualVersionCode,
                         verseText = text,
+                        verseFontSizeSp = verseFontSizeSp,
+                        canDecreaseFont = verseFontSizeSp > BibleJsonRepository.MIN_BIBLE_FONT_SIZE_SP,
+                        canIncreaseFont = verseFontSizeSp < BibleJsonRepository.MAX_BIBLE_FONT_SIZE_SP,
                         highlightQuery = if (isWordSearchActive) searchQuery.trim() else "",
                         isHighlighted = isHighlighted,
+                        onDecreaseFontSize = onDecreaseFontSize,
+                        onIncreaseFontSize = onIncreaseFontSize,
                         onCardTap = {
                             if (isWordSearchActive) {
                                 onOpenSearchResult(verse)
@@ -1134,8 +1147,13 @@ private fun VerseReadingCard(
     verse: BibleVerse,
     versionCode: String,
     verseText: String,
+    verseFontSizeSp: Int,
+    canDecreaseFont: Boolean,
+    canIncreaseFont: Boolean,
     highlightQuery: String,
     isHighlighted: Boolean,
+    onDecreaseFontSize: () -> Unit,
+    onIncreaseFontSize: () -> Unit,
     onCardTap: () -> Unit,
     onCopyClick: () -> Unit,
     onSendToNotesClick: () -> Unit,
@@ -1170,24 +1188,46 @@ private fun VerseReadingCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = if (isHighlighted) BibliaGold else DeepBurnishedGold,
-                    shape = MaterialTheme.shapes.small,
-                    border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.55f))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Text(
-                        text = "${verse.reference} · $versionCode",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isHighlighted) BibliaNightBg else RadiantCreamGold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        color = if (isHighlighted) BibliaGold else DeepBurnishedGold,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, BibliaGold.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            text = "${verse.reference} · $versionCode",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isHighlighted) BibliaNightBg else RadiantCreamGold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
 
+                Spacer(modifier = Modifier.width(6.dp))
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    VerseFontSizePillButton(
+                        label = stringResource(R.string.biblia_font_decrease_label),
+                        contentDesc = stringResource(R.string.biblia_font_decrease_cd),
+                        enabled = canDecreaseFont,
+                        onClick = onDecreaseFontSize,
+                        testTag = "verse_font_decrease_${verse.book}_${verse.chapter}_${verse.verse}"
+                    )
+                    VerseFontSizePillButton(
+                        label = stringResource(R.string.biblia_font_increase_label),
+                        contentDesc = stringResource(R.string.biblia_font_increase_cd),
+                        enabled = canIncreaseFont,
+                        onClick = onIncreaseFontSize,
+                        testTag = "verse_font_increase_${verse.book}_${verse.chapter}_${verse.verse}"
+                    )
                     IconButton(onClick = onCopyClick) {
                         Icon(
                             imageVector = Icons.Rounded.ContentCopy,
@@ -1207,14 +1247,19 @@ private fun VerseReadingCard(
                 }
             }
 
+            val dynamicVerseBodyStyle = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = verseFontSizeSp.sp,
+                lineHeight = (verseFontSizeSp * 1.55f).sp
+            )
             Text(
                 text = rememberHighlightedText(
                     text = verseText,
                     rawQuery = highlightQuery,
                     highlightStyle = BibliaHighlightStyle
                 ),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
+                style = dynamicVerseBodyStyle,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("verse_text_${verse.book}_${verse.chapter}_${verse.verse}")
             )
 
             AnimatedVisibility(visible = isHighlighted) {
@@ -1274,6 +1319,47 @@ private fun VerseReadingCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerseFontSizePillButton(
+    label: String,
+    contentDesc: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .semantics { contentDescription = contentDesc }
+            .testTag(testTag)
+    ) {
+        Surface(
+            color = BibliaNightBg.copy(alpha = if (enabled) 1f else 0.45f),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(
+                width = 1.dp,
+                color = BibliaGold.copy(alpha = if (enabled) 0.65f else 0.22f)
+            ),
+            modifier = Modifier.defaultMinSize(minWidth = 34.dp, minHeight = 28.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = RadiantCreamGold.copy(alpha = if (enabled) 1f else 0.36f),
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
     }

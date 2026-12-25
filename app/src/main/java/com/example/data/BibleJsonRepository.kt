@@ -75,6 +75,16 @@ class BibleJsonRepository(
     fun hasFallbackDownloaded(): Boolean =
         fallbackFile.exists() && fallbackFile.length() > 10_000L
 
+    fun getBibleFontSizeSp(defaultSize: Int = DEFAULT_BIBLE_FONT_SIZE_SP): Int {
+        val stored = prefs.getInt(KEY_BIBLE_FONT_SIZE_SP, defaultSize)
+        return stored.coerceIn(MIN_BIBLE_FONT_SIZE_SP, MAX_BIBLE_FONT_SIZE_SP)
+    }
+
+    fun setBibleFontSizeSp(sizeSp: Int) {
+        val clamped = sizeSp.coerceIn(MIN_BIBLE_FONT_SIZE_SP, MAX_BIBLE_FONT_SIZE_SP)
+        prefs.edit().putInt(KEY_BIBLE_FONT_SIZE_SP, clamped).apply()
+    }
+
     /**
      * Indexa automáticamente en SQLite en el primer arranque todas las traducciones
      * empaquetadas (incluyendo RVR1909 completo con 66 libros / 31.102 versículos) y
@@ -1086,6 +1096,11 @@ class BibleJsonRepository(
         private const val TAG = "BibleJsonRepo"
         private const val PREFS_NAME = "jasifa_bible_versions"
         private const val KEY_CUSTOM_VERSIONS = "custom_versions"
+        private const val KEY_BIBLE_FONT_SIZE_SP = "bible_verse_font_size_sp"
+        const val MIN_BIBLE_FONT_SIZE_SP = 14
+        const val MAX_BIBLE_FONT_SIZE_SP = 30
+        const val DEFAULT_BIBLE_FONT_SIZE_SP = 18
+        const val STEP_BIBLE_FONT_SIZE_SP = 2
         const val FALLBACK_CODE = "RVR1909"
         private const val FALLBACK_FILE_NAME = "rvr1909.json"
 

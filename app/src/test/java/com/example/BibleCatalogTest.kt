@@ -1163,4 +1163,48 @@ class BibleCatalogTest {
         assertEquals(4, vm2.selectedChapter.value)
         assertEquals(12, vm2.selectedVerseNumber.value)
     }
+
+    @Test
+    fun `RevelacionViewModel Bible verse font size steps by 2sp, clamps 14 to 30, and persists across chapter change and restart`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        bibleRepo.setBibleFontSizeSp(BibleJsonRepository.DEFAULT_BIBLE_FONT_SIZE_SP)
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle()
+        )
+        assertEquals(18, vm1.bibleVerseFontSizeSp.value)
+
+        vm1.decreaseBibleVerseFontSize()
+        assertEquals(16, vm1.bibleVerseFontSizeSp.value)
+        vm1.decreaseBibleVerseFontSize()
+        assertEquals(14, vm1.bibleVerseFontSizeSp.value)
+        // Clamped at minimum 14
+        vm1.decreaseBibleVerseFontSize()
+        assertEquals(14, vm1.bibleVerseFontSizeSp.value)
+
+        repeat(10) { vm1.increaseBibleVerseFontSize() }
+        assertEquals(30, vm1.bibleVerseFontSizeSp.value)
+
+        // Step down to 22 and switch chapter/book
+        repeat(4) { vm1.decreaseBibleVerseFontSize() }
+        assertEquals(22, vm1.bibleVerseFontSizeSp.value)
+        vm1.selectBook("Salmos")
+        vm1.selectChapter(23)
+        assertEquals(22, vm1.bibleVerseFontSizeSp.value)
+
+        // Fresh ViewModel & fresh SavedStateHandle simulates closing and reopening app
+        val vmReopened = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = BibleJsonRepository(app),
+            savedStateHandle = androidx.lifecycle.SavedStateHandle()
+        )
+        assertEquals(22, vmReopened.bibleVerseFontSizeSp.value)
+    }
 }

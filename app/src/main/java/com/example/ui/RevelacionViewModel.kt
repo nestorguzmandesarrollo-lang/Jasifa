@@ -173,6 +173,16 @@ class RevelacionViewModel(
     )
     val bibleSearchQuery: StateFlow<String> = _bibleSearchQuery.asStateFlow()
 
+    private val _bibleVerseFontSizeSp = MutableStateFlow(
+        (savedStateHandle.get<Int>(STATE_BIBLE_FONT_SIZE)
+            ?: bibleJsonRepository.getBibleFontSizeSp())
+            .coerceIn(
+                BibleJsonRepository.MIN_BIBLE_FONT_SIZE_SP,
+                BibleJsonRepository.MAX_BIBLE_FONT_SIZE_SP
+            )
+    )
+    val bibleVerseFontSizeSp: StateFlow<Int> = _bibleVerseFontSizeSp.asStateFlow()
+
     private val _isBibleLoading = MutableStateFlow(true)
     val isBibleLoading: StateFlow<Boolean> = _isBibleLoading.asStateFlow()
 
@@ -1210,6 +1220,29 @@ class RevelacionViewModel(
     fun selectVerse(verseNumber: Int?) {
         _selectedVerseNumber.value = verseNumber
         savedStateHandle[STATE_VERSE] = verseNumber ?: -1
+    }
+
+    fun decreaseBibleVerseFontSize() {
+        updateBibleVerseFontSize(
+            _bibleVerseFontSizeSp.value - BibleJsonRepository.STEP_BIBLE_FONT_SIZE_SP
+        )
+    }
+
+    fun increaseBibleVerseFontSize() {
+        updateBibleVerseFontSize(
+            _bibleVerseFontSizeSp.value + BibleJsonRepository.STEP_BIBLE_FONT_SIZE_SP
+        )
+    }
+
+    private fun updateBibleVerseFontSize(targetSp: Int) {
+        val clamped = targetSp.coerceIn(
+            BibleJsonRepository.MIN_BIBLE_FONT_SIZE_SP,
+            BibleJsonRepository.MAX_BIBLE_FONT_SIZE_SP
+        )
+        if (clamped == _bibleVerseFontSizeSp.value) return
+        _bibleVerseFontSizeSp.value = clamped
+        savedStateHandle[STATE_BIBLE_FONT_SIZE] = clamped
+        bibleJsonRepository.setBibleFontSizeSp(clamped)
     }
 
     fun updateBibleSearch(query: String) {
@@ -2350,6 +2383,7 @@ class RevelacionViewModel(
         const val STATE_CHAPTER = "selected_chapter"
         const val STATE_VERSE = "selected_verse"
         const val STATE_BIBLE_QUERY = "bible_search_query"
+        const val STATE_BIBLE_FONT_SIZE = "bible_verse_font_size_sp"
         const val STATE_STRONG_QUERY = "strong_query"
         const val STATE_STRONG_LANG = "strong_lang"
         const val STATE_THEOLOGY_QUERY = "theology_query"

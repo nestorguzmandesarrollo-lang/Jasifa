@@ -55,6 +55,10 @@
     <string name="biblia_action_note">Anotar</string>
     <string name="biblia_action_copy">Copiar</string>
     <string name="biblia_copied_msg">Versículo copiado al portapapeles</string>
+    <string name="biblia_font_decrease_label">A-</string>
+    <string name="biblia_font_increase_label">A+</string>
+    <string name="biblia_font_decrease_cd">Disminuir tamaño de letra</string>
+    <string name="biblia_font_increase_cd">Aumentar tamaño de letra</string>
 
     <!-- Strong -->
     <string name="strong_search_hint">Buscar código (H1697, G3056) o palabra…</string>
