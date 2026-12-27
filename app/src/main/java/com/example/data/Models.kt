@@ -14,11 +14,21 @@ enum class AppTab(val route: String) {
     NUMEROLOGIA_BIBLICA("numerologia_biblica"),
     USOS_COSTUMBRES("usos_costumbres"),
     CONCORDANCIA("concordancia"),
+    EXTRAER("extraer"),
     HEXEGESIS("hexegesis"),
     DICCIONARIO("diccionario"),
     COMPARAR_VERSICULO("comparar_versiculo"),
     REFERENCIAS_ARMONIAS("referencias_armonias"),
     NOTAS("notas")
+}
+
+enum class ExtractCardId(val title: String) {
+    COMPARAR("Comparar"),
+    CONTEXTO_HISTORICO("Contexto Histórico"),
+    USOS_COSTUMBRES("Usos y Costumbres"),
+    QUIEN_LO_ESCRIBIO("Quién lo escribió"),
+    EXTRACCION_VERSICULO("Extracción del Versículo"),
+    REFERENCIA_BIBLICA("Referencia Bíblica")
 }
 
 enum class ConcordanceSearchMode(val label: String) {

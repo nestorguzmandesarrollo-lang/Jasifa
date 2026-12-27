@@ -1223,4 +1223,128 @@ class BibleCatalogTest {
         )
         assertEquals(22, vmReopened.bibleVerseFontSizeSp.value)
     }
+
+    @Test
+    fun `BibleExtractCatalog covers all 66 books and extracts complete 6-card analysis for Hebreos 4_12 and Numeros 1_1`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val jsonRepo = BibleJsonRepository(context)
+        val comparisonRepo = com.example.data.BibleComparisonRepository(jsonRepo)
+        val rvr1909Option = com.example.data.BibleVersionOption(
+            code = BibleJsonRepository.FALLBACK_CODE,
+            name = "Reina-Valera 1909",
+            description = "Offline",
+            assetFileName = "rvr1909.json"
+        )
+        val allVersions = BibleCatalog.defaultVersions + rvr1909Option
+        comparisonRepo.ensureLoaded(allVersions)
+        val indexed = comparisonRepo.indexedVersions.value
+
+        BibleCatalog.books.forEach { bookName ->
+            val meta = com.example.data.BibleExtractBookMeta.forBook(bookName)
+            assertTrue("Missing historicalEra for $bookName", meta.historicalEra.isNotBlank())
+            assertTrue("Missing traditionalAuthor for $bookName", meta.traditionalAuthor.isNotBlank())
+            assertTrue("Missing authorPurpose for $bookName", meta.authorPurpose.isNotBlank())
+            assertTrue("Missing bookCrossRefs for $bookName", meta.bookCrossRefs.isNotEmpty())
+        }
+
+        val hebRef = BibleCatalog.parseReference("Hebreos 4:12")!!
+        val hebAnalysis = com.example.data.BibleExtractCatalog.buildAnalysis(
+            targetRef = hebRef,
+            preferredVersionCode = "RVR1960",
+            availableVersions = allVersions,
+            indexedMaps = indexed,
+            loadingChapterKeys = emptySet()
+        )
+        assertEquals("Hebreos 4:12", hebAnalysis.referenceLabel)
+        assertTrue(hebAnalysis.comparisons.count { !it.text.isNullOrBlank() } >= 2)
+        assertTrue(hebAnalysis.differingNormalizedWords.isNotEmpty())
+        assertTrue(!hebAnalysis.authorshipDebate.isNullOrBlank())
+        assertTrue(hebAnalysis.customsItems.isNotEmpty())
+        assertTrue(hebAnalysis.phraseBreakdowns.isNotEmpty())
+        assertTrue(hebAnalysis.immediateParagraphSense.contains("4:11") || hebAnalysis.immediateParagraphSense.contains("4:13"))
+        assertTrue(hebAnalysis.strongCodes.isNotEmpty())
+        assertTrue(hebAnalysis.crossReferences.isNotEmpty())
+
+        com.example.data.ExtractCardId.entries.forEach { cardId ->
+            val copied = com.example.data.BibleExtractCatalog.formatSectionForCopy(hebAnalysis, cardId)
+            assertTrue(
+                "Unexpected copy output for $cardId: $copied",
+                copied.contains(cardId.title, ignoreCase = true) && copied.contains("Hebreos 4:12")
+            )
+        }
+
+        val numRef = BibleCatalog.parseReference("num 1 1")!!
+        val numAnalysis = com.example.data.BibleExtractCatalog.buildAnalysis(
+            targetRef = numRef,
+            preferredVersionCode = "RVR1960",
+            availableVersions = allVersions,
+            indexedMaps = indexed,
+            loadingChapterKeys = emptySet()
+        )
+        assertEquals("Números 1:1", numAnalysis.referenceLabel)
+        assertTrue(numAnalysis.activeVerseText.isNotBlank())
+        assertTrue(numAnalysis.traditionalAuthor.contains("Moisés"))
+        assertTrue(numAnalysis.crossReferences.isNotEmpty())
+    }
+
+    @Test
+    fun `RevelacionViewModel Extraer starts empty, resolves suggestions and cards independently, and preserves SavedStateHandle`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm1 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        vm1.selectTab(com.example.data.AppTab.EXTRAER)
+        assertEquals("", vm1.extractQuery.value)
+        assertNull(vm1.extractAnalysis.value)
+        assertTrue(vm1.expandedExtractCards.value.isEmpty())
+
+        val suggestions = com.example.data.BibleExtractCatalog.suggestReferences("Heb 4:12")
+        assertTrue(suggestions.contains("Hebreos 4:12"))
+
+        vm1.selectExtractReference("heb 4 12")
+        assertEquals("Hebreos 4:12", vm1.extractQuery.value)
+
+        vm1.toggleExtractCard(com.example.data.ExtractCardId.COMPARAR)
+        vm1.toggleExtractCard(com.example.data.ExtractCardId.REFERENCIA_BIBLICA)
+        assertEquals(
+            setOf(
+                com.example.data.ExtractCardId.COMPARAR,
+                com.example.data.ExtractCardId.REFERENCIA_BIBLICA
+            ),
+            vm1.expandedExtractCards.value
+        )
+
+        // Independent toggle closes only one card
+        vm1.toggleExtractCard(com.example.data.ExtractCardId.COMPARAR)
+        assertEquals(
+            setOf(com.example.data.ExtractCardId.REFERENCIA_BIBLICA),
+            vm1.expandedExtractCards.value
+        )
+
+        // Restore across configuration / SavedStateHandle recreation
+        val vm2 = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.EXTRAER, vm2.activeTab.value)
+        assertEquals("Hebreos 4:12", vm2.extractQuery.value)
+        assertEquals(
+            setOf(com.example.data.ExtractCardId.REFERENCIA_BIBLICA),
+            vm2.expandedExtractCards.value
+        )
+
+        vm2.clearExtractSelection()
+        assertEquals("", vm2.extractQuery.value)
+        assertNull(vm2.extractAnalysis.value)
+    }
 }

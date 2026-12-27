@@ -15,6 +15,8 @@ import com.example.data.BibleCustomsCatalog
 import com.example.data.BibleDictionaryCatalog
 import com.example.data.BibleDictionaryEntry
 import com.example.data.BibleDictionaryRepository
+import com.example.data.BibleExtractAnalysis
+import com.example.data.BibleExtractCatalog
 import com.example.data.BibleJsonPreview
 import com.example.data.BibleJsonRepository
 import com.example.data.BibleNumerologyCatalog
@@ -37,6 +39,7 @@ import com.example.data.CrossReferencesCatalog
 import com.example.data.CrossReferencesRepository
 import com.example.data.CustomsCategory
 import com.example.data.DictionaryCategory
+import com.example.data.ExtractCardId
 import com.example.data.HermeneuticsCatalog
 import com.example.data.HermeneuticsSection
 import com.example.data.HexegesisCatalog
@@ -1032,6 +1035,93 @@ class RevelacionViewModel(
             initialValue = ConcordanceSearchResult()
         )
 
+    // --- EXTRAER STATE ---
+    private val _extractQuery = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_EXTRACT_QUERY) ?: ""
+    )
+    val extractQuery: StateFlow<String> = _extractQuery.asStateFlow()
+
+    private val _selectedExtractRef = MutableStateFlow<ParsedBibleReference?>(
+        savedStateHandle.get<String>(STATE_EXTRACT_REF)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { BibleCatalog.parsePassageStart(it) ?: BibleCatalog.parseReference(it) }
+    )
+
+    private val _expandedExtractCards = MutableStateFlow<Set<ExtractCardId>>(
+        savedStateHandle.get<ArrayList<String>>(STATE_EXTRACT_EXPANDED)
+            ?.mapNotNull { name -> ExtractCardId.entries.firstOrNull { it.name == name } }
+            ?.toSet()
+            ?: emptySet()
+    )
+    val expandedExtractCards: StateFlow<Set<ExtractCardId>> = _expandedExtractCards.asStateFlow()
+
+    val extractSuggestions: StateFlow<List<String>> = combine(
+        _extractQuery,
+        _selectedExtractRef
+    ) { query, selectedRef ->
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) {
+            emptyList()
+        } else {
+            val activeFormatted = selectedRef?.let { ref ->
+                val maxV = BibleCatalog.verseCount(ref.book, ref.chapter)
+                val v = (ref.verse ?: 1).coerceIn(1, maxV)
+                "${ref.book} ${ref.chapter}:$v"
+            }
+            if (activeFormatted != null && trimmed.equals(activeFormatted, ignoreCase = true)) {
+                emptyList()
+            } else {
+                val suggestions = BibleExtractCatalog.suggestReferences(trimmed)
+                if (activeFormatted != null && suggestions.size == 1 && suggestions.first().equals(activeFormatted, ignoreCase = true)) {
+                    emptyList()
+                } else {
+                    suggestions
+                }
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val extractAnalysis: StateFlow<BibleExtractAnalysis?> = combine(
+        _selectedExtractRef,
+        _selectedVersionCode,
+        compareAvailableVersions,
+        comparisonRepo.indexedVersions,
+        _loadingCompareChapterKeys,
+        _allCrossRefEntries
+    ) { values ->
+        val selectedRef = values[0] as? ParsedBibleReference ?: return@combine null
+        val preferredCode = values[1] as String
+        @Suppress("UNCHECKED_CAST")
+        val available = values[2] as List<BibleVersionOption>
+        @Suppress("UNCHECKED_CAST")
+        val indexedMaps = values[3] as Map<String, BibleBookTextMap>
+        @Suppress("UNCHECKED_CAST")
+        val loadingKeys = values[4] as Set<String>
+        @Suppress("UNCHECKED_CAST")
+        val crossRefs = values[5] as List<CrossReferenceHarmonyEntry>
+
+        BibleExtractCatalog.buildAnalysis(
+            targetRef = selectedRef,
+            preferredVersionCode = preferredCode,
+            availableVersions = available,
+            indexedMaps = indexedMaps,
+            loadingChapterKeys = loadingKeys,
+            crossRefEntries = crossRefs
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
     // --- NOTAS STATE ---
     private val _notesRetryTrigger = MutableStateFlow(0)
 
@@ -1084,6 +1174,21 @@ class RevelacionViewModel(
             ) { ready, book, chapter, selectedCodes, available ->
                 if (!ready) return@combine
                 syncMissingCompareChapters(book, chapter, selectedCodes, available)
+            }.collect {}
+        }
+        viewModelScope.launch {
+            combine(
+                _unifiedIndexReady,
+                _selectedExtractRef,
+                compareAvailableVersions
+            ) { ready, extractRef, available ->
+                if (!ready || extractRef == null) return@combine
+                syncMissingCompareChapters(
+                    book = extractRef.book,
+                    chapter = extractRef.chapter,
+                    selectedCodes = available.map { it.code },
+                    available = available
+                )
             }.collect {}
         }
         dictionaryRepository?.let { dictRepo ->
@@ -2114,6 +2219,67 @@ class RevelacionViewModel(
         selectTab(AppTab.NOTAS)
     }
 
+    fun updateExtractQuery(query: String) {
+        _extractQuery.value = query
+        savedStateHandle[STATE_EXTRACT_QUERY] = query
+    }
+
+    fun confirmExtractSearch() {
+        val trimmed = _extractQuery.value.trim()
+        if (trimmed.isEmpty()) return
+        val direct = BibleCatalog.parseReference(trimmed)
+        if (direct != null) {
+            selectExtractReference(trimmed)
+            return
+        }
+        val firstSuggestion = extractSuggestions.value.firstOrNull()
+            ?: BibleExtractCatalog.suggestReferences(trimmed).firstOrNull()
+        if (firstSuggestion != null) {
+            selectExtractReference(firstSuggestion)
+        } else {
+            _statusMessage.value = "No se encontró esa cita bíblica. Ejemplo: Hebreos 4:12"
+        }
+    }
+
+    fun selectExtractReference(reference: String) {
+        val parsed = BibleCatalog.parsePassageStart(reference)
+            ?: BibleCatalog.parseReference(reference)
+        if (parsed == null) {
+            _statusMessage.value = "No se pudo interpretar la referencia $reference."
+            return
+        }
+        val canonicalBook = BibleCatalog.normalizeBookName(parsed.book) ?: parsed.book
+        val maxChapters = BibleCatalog.bookSpec(canonicalBook)?.chapterCount ?: 1
+        val safeChapter = parsed.chapter.coerceIn(1, maxChapters)
+        val maxVerses = BibleCatalog.verseCount(canonicalBook, safeChapter)
+        val safeVerse = (parsed.verse ?: 1).coerceIn(1, maxVerses)
+        val normalizedRef = ParsedBibleReference(
+            book = canonicalBook,
+            chapter = safeChapter,
+            verse = safeVerse
+        )
+        val formatted = "$canonicalBook $safeChapter:$safeVerse"
+
+        _selectedExtractRef.value = normalizedRef
+        _extractQuery.value = formatted
+        savedStateHandle[STATE_EXTRACT_REF] = formatted
+        savedStateHandle[STATE_EXTRACT_QUERY] = formatted
+    }
+
+    fun clearExtractSelection() {
+        _extractQuery.value = ""
+        _selectedExtractRef.value = null
+        savedStateHandle[STATE_EXTRACT_QUERY] = ""
+        savedStateHandle[STATE_EXTRACT_REF] = null
+    }
+
+    fun toggleExtractCard(cardId: ExtractCardId) {
+        val current = _expandedExtractCards.value
+        val next = if (cardId in current) current - cardId else current + cardId
+        _expandedExtractCards.value = next
+        savedStateHandle[STATE_EXTRACT_EXPANDED] = ArrayList(next.map { it.name })
+    }
+
     fun updateCustomsQuery(query: String) {
         _customsQuery.value = query
         savedStateHandle[STATE_CUSTOMS_QUERY] = query
@@ -2415,5 +2581,8 @@ class RevelacionViewModel(
         const val STATE_CONCORDANCE_SCOPE_TYPE = "concordance_scope_type"
         const val STATE_CONCORDANCE_SCOPE_BOOK = "concordance_scope_book"
         const val STATE_CONCORDANCE_VERSION = "concordance_version"
+        const val STATE_EXTRACT_QUERY = "extract_query"
+        const val STATE_EXTRACT_REF = "extract_selected_ref"
+        const val STATE_EXTRACT_EXPANDED = "extract_expanded_cards"
     }
 }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.ContentPasteSearch
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Forum
@@ -101,6 +102,7 @@ import com.example.ui.screens.ComentariosBiblicosScreen
 import com.example.ui.screens.CompararVersiculoScreen
 import com.example.ui.screens.ConcordanciaScreen
 import com.example.ui.screens.DiccionarioBiblicoScreen
+import com.example.ui.screens.ExtraerScreen
 import com.example.ui.screens.HermeneuticaScreen
 import com.example.ui.screens.HexegesisScreen
 import com.example.ui.screens.LogosScreen
@@ -158,6 +160,7 @@ private val destinations = listOf(
 )
 
 private val moduleMenuDestinations = listOf(
+    NavDestination(AppTab.EXTRAER, R.string.nav_extraer, R.string.nav_extraer, Icons.Rounded.ContentPasteSearch, "menu_extraer"),
     NavDestination(AppTab.CONCORDANCIA, R.string.nav_concordancia, R.string.nav_concordancia, Icons.AutoMirrored.Rounded.ManageSearch, "menu_concordancia"),
     NavDestination(AppTab.COMENTARIOS_BIBLICOS, R.string.nav_comentarios_biblicos, R.string.nav_comentarios_biblicos, Icons.Rounded.Forum, "menu_comentarios"),
     NavDestination(AppTab.TIPOS_ANTITIPOS, R.string.nav_tipos_antitipos_short, R.string.nav_tipos_antitipos, Icons.Rounded.Layers, "menu_tipos"),
@@ -292,6 +295,11 @@ fun RevelacionAppShell() {
     val concordanceVersionCode by viewModel.concordanceVersionCode.collectAsStateWithLifecycle()
     val concordanceSearchResult by viewModel.concordanceSearchResult.collectAsStateWithLifecycle()
 
+    val extractQuery by viewModel.extractQuery.collectAsStateWithLifecycle()
+    val extractSuggestions by viewModel.extractSuggestions.collectAsStateWithLifecycle()
+    val extractAnalysis by viewModel.extractAnalysis.collectAsStateWithLifecycle()
+    val expandedExtractCards by viewModel.expandedExtractCards.collectAsStateWithLifecycle()
+
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
     val selectedNoteId by viewModel.selectedNoteId.collectAsStateWithLifecycle()
@@ -329,10 +337,10 @@ fun RevelacionAppShell() {
                         titleContentColor = RadiantCreamGold
                     ),
                     navigationIcon = {
-                        val isConcordanceActive = activeTab == AppTab.CONCORDANCIA
+                        val isModuleMenuTabActive = activeTab == AppTab.CONCORDANCIA || activeTab == AppTab.EXTRAER
                         Box(modifier = Modifier.padding(start = 8.dp)) {
                             Surface(
-                                color = if (isConcordanceActive) RevelationGold else ObsidianNight,
+                                color = if (isModuleMenuTabActive) RevelationGold else ObsidianNight,
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, RevelationGold.copy(alpha = 0.7f)),
                                 modifier = Modifier
@@ -349,14 +357,18 @@ fun RevelacionAppShell() {
                                     Icon(
                                         imageVector = Icons.Rounded.Widgets,
                                         contentDescription = "Menú de módulos",
-                                        tint = if (isConcordanceActive) ObsidianNight else RevelationGold,
+                                        tint = if (isModuleMenuTabActive) ObsidianNight else RevelationGold,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = if (isConcordanceActive) "Concord." else "Módulos",
+                                        text = when (activeTab) {
+                                            AppTab.CONCORDANCIA -> "Concord."
+                                            AppTab.EXTRAER -> "Extraer"
+                                            else -> "Módulos"
+                                        },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isConcordanceActive) ObsidianNight else RadiantCreamGold,
+                                        color = if (isModuleMenuTabActive) ObsidianNight else RadiantCreamGold,
                                         maxLines = 1
                                     )
                                 }
@@ -608,6 +620,7 @@ fun RevelacionAppShell() {
                             onOpenTiposAntitipos = { viewModel.selectTab(AppTab.TIPOS_ANTITIPOS) },
                             onOpenComentarios = { viewModel.selectTab(AppTab.COMENTARIOS_BIBLICOS) },
                             onOpenUsosCostumbres = { viewModel.selectTab(AppTab.USOS_COSTUMBRES) },
+                            onOpenExtraer = { viewModel.selectTab(AppTab.EXTRAER) },
                             modifier = contentModifier
                         )
 
@@ -648,6 +661,21 @@ fun RevelacionAppShell() {
                             modifier = contentModifier
                         )
 
+                        AppTab.EXTRAER -> ExtraerScreen(
+                            query = extractQuery,
+                            suggestions = extractSuggestions,
+                            analysis = extractAnalysis,
+                            expandedCardIds = expandedExtractCards,
+                            onQueryChange = viewModel::updateExtractQuery,
+                            onConfirmSearch = viewModel::confirmExtractSearch,
+                            onSelectReference = viewModel::selectExtractReference,
+                            onClearSelectedVerse = viewModel::clearExtractSelection,
+                            onToggleCard = viewModel::toggleExtractCard,
+                            onStudyStrongCode = viewModel::openStrongWithCode,
+                            onShowMessage = viewModel::showStatusMessage,
+                            modifier = contentModifier
+                        )
+
                         AppTab.TIPOS_ANTITIPOS -> TiposAntitiposScreen(
                             query = typologyQuery,
                             selectedCategory = selectedTypologyCategory,
@@ -664,6 +692,7 @@ fun RevelacionAppShell() {
                             onOpenComentarios = { viewModel.selectTab(AppTab.COMENTARIOS_BIBLICOS) },
                             onOpenUsosCostumbres = { viewModel.selectTab(AppTab.USOS_COSTUMBRES) },
                             onOpenConcordancia = { viewModel.selectTab(AppTab.CONCORDANCIA) },
+                            onOpenExtraer = { viewModel.selectTab(AppTab.EXTRAER) },
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )

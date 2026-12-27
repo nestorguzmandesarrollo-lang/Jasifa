@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPasteSearch
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -86,6 +87,7 @@ fun HermeneuticaScreen(
     onOpenTiposAntitipos: () -> Unit = {},
     onOpenComentarios: () -> Unit = {},
     onOpenUsosCostumbres: () -> Unit = {},
+    onOpenExtraer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var expandedIds by remember { mutableStateOf(setOf("principios_fundamentales")) }
@@ -265,6 +267,29 @@ fun HermeneuticaScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Explorar: Usos y Costumbres",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = onOpenExtraer,
+                        border = BorderStroke(1.dp, HermGold.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = HermNightBg,
+                            contentColor = HermGold
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("hermeneutica_open_extraer")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPasteSearch,
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Explorar: Extraer versículo",
                             fontWeight = FontWeight.SemiBold
                         )
                     }
