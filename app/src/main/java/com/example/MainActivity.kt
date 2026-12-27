@@ -299,6 +299,7 @@ fun RevelacionAppShell() {
     val extractSuggestions by viewModel.extractSuggestions.collectAsStateWithLifecycle()
     val extractAnalysis by viewModel.extractAnalysis.collectAsStateWithLifecycle()
     val expandedExtractCards by viewModel.expandedExtractCards.collectAsStateWithLifecycle()
+    val extractBrowserState by viewModel.extractBrowserState.collectAsStateWithLifecycle()
 
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
@@ -666,11 +667,20 @@ fun RevelacionAppShell() {
                             suggestions = extractSuggestions,
                             analysis = extractAnalysis,
                             expandedCardIds = expandedExtractCards,
+                            browserState = extractBrowserState,
                             onQueryChange = viewModel::updateExtractQuery,
                             onConfirmSearch = viewModel::confirmExtractSearch,
                             onSelectReference = viewModel::selectExtractReference,
                             onClearSelectedVerse = viewModel::clearExtractSelection,
                             onToggleCard = viewModel::toggleExtractCard,
+                            onToggleBrowserExpanded = viewModel::toggleExtractBrowserExpanded,
+                            onOpenBrowserAtStep = viewModel::openExtractBrowserAtStep,
+                            onSelectBrowserTestament = viewModel::selectExtractBrowserTestament,
+                            onBrowserBookFilterChange = viewModel::updateExtractBrowserBookFilter,
+                            onToggleBrowserVersePreviews = viewModel::toggleExtractBrowserVersePreviews,
+                            onSelectBrowserBook = viewModel::selectExtractBrowserBook,
+                            onSelectBrowserChapter = viewModel::selectExtractBrowserChapter,
+                            onSelectBrowserVerse = viewModel::selectExtractBrowserVerse,
                             onStudyStrongCode = viewModel::openStrongWithCode,
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier

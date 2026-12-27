@@ -49,6 +49,23 @@ data class BibleExtractAnalysis(
     val crossReferences: List<ExtractCrossRefItem>
 )
 
+data class ExtractChapterVerseItem(
+    val verseNumber: Int,
+    val previewText: String?
+)
+
+data class ExtractBrowserUiState(
+    val isExpanded: Boolean = false,
+    val step: ExtractBrowserStep = ExtractBrowserStep.BOOKS,
+    val testamentFilter: Testament? = null,
+    val bookFilterQuery: String = "",
+    val selectedBook: String? = null,
+    val selectedChapter: Int? = null,
+    val selectedVerse: Int? = null,
+    val showVersePreviews: Boolean = true,
+    val chapterVerses: List<ExtractChapterVerseItem> = emptyList()
+)
+
 object BibleExtractCatalog {
 
     val quickExampleReferences: List<String> = listOf(
@@ -77,6 +94,54 @@ object BibleExtractCatalog {
                 if (none { it.equals(s, ignoreCase = true) }) add(s)
             }
         }.take(8)
+    }
+
+    fun filterBooks(
+        testamentFilter: Testament?,
+        bookFilterQuery: String
+    ): List<BibleBookSpec> {
+        val normQuery = SearchTextUtils.normalizeForSearch(bookFilterQuery.trim())
+        return BibleCatalog.allBooks.filter { spec ->
+            val matchesTestament = testamentFilter == null || spec.testament == testamentFilter
+            if (!matchesTestament) return@filter false
+            if (normQuery.isEmpty()) return@filter true
+            val normName = SearchTextUtils.normalizeForSearch(spec.name)
+            normName.contains(normQuery) || spec.abbreviations.any { abbr ->
+                SearchTextUtils.normalizeForSearch(abbr).contains(normQuery)
+            }
+        }
+    }
+
+    fun buildChapterVerseItems(
+        book: String,
+        chapter: Int,
+        preferredVersionCode: String,
+        indexedMaps: Map<String, BibleBookTextMap>
+    ): List<ExtractChapterVerseItem> {
+        val canonicalBook = BibleCatalog.normalizeBookName(book) ?: book
+        val maxChapters = BibleCatalog.bookSpec(canonicalBook)?.chapterCount ?: 1
+        val safeChapter = chapter.coerceIn(1, maxChapters)
+        val canonicalCount = BibleCatalog.verseCount(canonicalBook, safeChapter)
+        val loadedMax = indexedMaps.values.maxOfOrNull { bookMap ->
+            (bookMap[canonicalBook]?.get(safeChapter) ?: bookMap[book]?.get(safeChapter))
+                ?.keys
+                ?.maxOrNull()
+                ?: 0
+        } ?: 0
+        val totalVerses = maxOf(canonicalCount, loadedMax, 1)
+        return (1..totalVerses).map { verseNum ->
+            val preview = lookupBestVerseText(
+                indexedMaps = indexedMaps,
+                preferredVersionCode = preferredVersionCode,
+                book = canonicalBook,
+                chapter = safeChapter,
+                verse = verseNum
+            )?.second
+            ExtractChapterVerseItem(
+                verseNumber = verseNum,
+                previewText = preview
+            )
+        }
     }
 
     fun buildAnalysis(

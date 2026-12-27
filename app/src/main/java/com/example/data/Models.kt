@@ -31,6 +31,12 @@ enum class ExtractCardId(val title: String) {
     REFERENCIA_BIBLICA("Referencia Bíblica")
 }
 
+enum class ExtractBrowserStep(val label: String) {
+    BOOKS("Libros"),
+    CHAPTERS("Capítulos"),
+    VERSES("Versículos")
+}
+
 enum class ConcordanceSearchMode(val label: String) {
     ANY_WORD("Cualquier palabra"),
     ALL_WORDS("Todas las palabras"),

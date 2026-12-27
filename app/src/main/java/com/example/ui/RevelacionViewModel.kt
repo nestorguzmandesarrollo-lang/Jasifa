@@ -39,6 +39,8 @@ import com.example.data.CrossReferencesCatalog
 import com.example.data.CrossReferencesRepository
 import com.example.data.CustomsCategory
 import com.example.data.DictionaryCategory
+import com.example.data.ExtractBrowserStep
+import com.example.data.ExtractBrowserUiState
 import com.example.data.ExtractCardId
 import com.example.data.HermeneuticsCatalog
 import com.example.data.HermeneuticsSection
@@ -52,6 +54,7 @@ import com.example.data.StrongLanguage
 import com.example.data.StrongLexicon
 import com.example.data.StudyNote
 import com.example.data.SystematicTheologyCatalog
+import com.example.data.Testament
 import com.example.data.TheologyDivision
 import com.example.data.TypologyCategory
 import com.example.data.UiState
@@ -1122,6 +1125,99 @@ class RevelacionViewModel(
             initialValue = null
         )
 
+    private val _extractBrowserExpanded = MutableStateFlow(
+        savedStateHandle.get<Boolean>(STATE_EXTRACT_BROWSER_EXPANDED) ?: false
+    )
+    private val _extractBrowserStep = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_EXTRACT_BROWSER_STEP)
+            ?.let { name -> ExtractBrowserStep.entries.firstOrNull { it.name == name } }
+            ?: ExtractBrowserStep.BOOKS
+    )
+    private val _extractBrowserTestament = MutableStateFlow<Testament?>(
+        savedStateHandle.get<String>(STATE_EXTRACT_BROWSER_TESTAMENT)
+            ?.let { name -> Testament.entries.firstOrNull { it.name == name } }
+    )
+    private val _extractBrowserBookFilter = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_EXTRACT_BROWSER_BOOK_FILTER) ?: ""
+    )
+    private val _extractBrowserBook = MutableStateFlow<String?>(
+        savedStateHandle.get<String>(STATE_EXTRACT_BROWSER_BOOK)
+            ?: _selectedExtractRef.value?.book
+    )
+    private val _extractBrowserChapter = MutableStateFlow<Int?>(
+        savedStateHandle.get<Int>(STATE_EXTRACT_BROWSER_CHAPTER)?.takeIf { it > 0 }
+            ?: _selectedExtractRef.value?.chapter
+    )
+    private val _extractBrowserShowPreviews = MutableStateFlow(
+        savedStateHandle.get<Boolean>(STATE_EXTRACT_BROWSER_PREVIEWS) ?: true
+    )
+
+    val extractBrowserState: StateFlow<ExtractBrowserUiState> = combine(
+        _extractBrowserExpanded,
+        _extractBrowserStep,
+        _extractBrowserTestament,
+        _extractBrowserBookFilter,
+        _extractBrowserBook,
+        _extractBrowserChapter,
+        _extractBrowserShowPreviews,
+        _selectedExtractRef,
+        _selectedVersionCode,
+        comparisonRepo.indexedVersions
+    ) { values ->
+        val isExpanded = values[0] as Boolean
+        val step = values[1] as ExtractBrowserStep
+        val testament = values[2] as? Testament
+        val bookFilter = values[3] as String
+        val book = values[4] as? String
+        val chapter = values[5] as? Int
+        val showPreviews = values[6] as Boolean
+        val selectedRef = values[7] as? ParsedBibleReference
+        val preferredVersion = values[8] as String
+        @Suppress("UNCHECKED_CAST")
+        val indexedMaps = values[9] as Map<String, BibleBookTextMap>
+
+        val chapterVerses = if (book != null && chapter != null) {
+            BibleExtractCatalog.buildChapterVerseItems(
+                book = book,
+                chapter = chapter,
+                preferredVersionCode = preferredVersion,
+                indexedMaps = indexedMaps
+            )
+        } else {
+            emptyList()
+        }
+
+        val activeVerseInCurrentChapter = if (
+            selectedRef != null &&
+            book != null &&
+            chapter != null &&
+            selectedRef.book == book &&
+            selectedRef.chapter == chapter
+        ) {
+            selectedRef.verse ?: 1
+        } else {
+            null
+        }
+
+        ExtractBrowserUiState(
+            isExpanded = isExpanded,
+            step = step,
+            testamentFilter = testament,
+            bookFilterQuery = bookFilter,
+            selectedBook = book,
+            selectedChapter = chapter,
+            selectedVerse = activeVerseInCurrentChapter,
+            showVersePreviews = showPreviews,
+            chapterVerses = chapterVerses
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = ExtractBrowserUiState()
+        )
+
     // --- NOTAS STATE ---
     private val _notesRetryTrigger = MutableStateFlow(0)
 
@@ -1187,6 +1283,23 @@ class RevelacionViewModel(
                     book = extractRef.book,
                     chapter = extractRef.chapter,
                     selectedCodes = available.map { it.code },
+                    available = available
+                )
+            }.collect {}
+        }
+        viewModelScope.launch {
+            combine(
+                _unifiedIndexReady,
+                _extractBrowserBook,
+                _extractBrowserChapter,
+                _selectedVersionCode,
+                compareAvailableVersions
+            ) { ready, book, chapter, activeCode, available ->
+                if (!ready || book.isNullOrBlank() || chapter == null) return@combine
+                syncMissingCompareChapters(
+                    book = book,
+                    chapter = chapter,
+                    selectedCodes = listOf(activeCode),
                     available = available
                 )
             }.collect {}
@@ -2249,7 +2362,8 @@ class RevelacionViewModel(
             return
         }
         val canonicalBook = BibleCatalog.normalizeBookName(parsed.book) ?: parsed.book
-        val maxChapters = BibleCatalog.bookSpec(canonicalBook)?.chapterCount ?: 1
+        val bookSpec = BibleCatalog.bookSpec(canonicalBook)
+        val maxChapters = bookSpec?.chapterCount ?: 1
         val safeChapter = parsed.chapter.coerceIn(1, maxChapters)
         val maxVerses = BibleCatalog.verseCount(canonicalBook, safeChapter)
         val safeVerse = (parsed.verse ?: 1).coerceIn(1, maxVerses)
@@ -2262,15 +2376,113 @@ class RevelacionViewModel(
 
         _selectedExtractRef.value = normalizedRef
         _extractQuery.value = formatted
+        _extractBrowserBook.value = canonicalBook
+        _extractBrowserChapter.value = safeChapter
+        _extractBrowserTestament.value = bookSpec?.testament
+        _extractBrowserStep.value = ExtractBrowserStep.VERSES
+
         savedStateHandle[STATE_EXTRACT_REF] = formatted
         savedStateHandle[STATE_EXTRACT_QUERY] = formatted
+        savedStateHandle[STATE_EXTRACT_BROWSER_BOOK] = canonicalBook
+        savedStateHandle[STATE_EXTRACT_BROWSER_CHAPTER] = safeChapter
+        savedStateHandle[STATE_EXTRACT_BROWSER_TESTAMENT] = bookSpec?.testament?.name
+        savedStateHandle[STATE_EXTRACT_BROWSER_STEP] = ExtractBrowserStep.VERSES.name
     }
 
     fun clearExtractSelection() {
         _extractQuery.value = ""
         _selectedExtractRef.value = null
+        _extractBrowserBook.value = null
+        _extractBrowserChapter.value = null
+        _extractBrowserBookFilter.value = ""
+        _extractBrowserStep.value = ExtractBrowserStep.BOOKS
+
         savedStateHandle[STATE_EXTRACT_QUERY] = ""
         savedStateHandle[STATE_EXTRACT_REF] = null
+        savedStateHandle[STATE_EXTRACT_BROWSER_BOOK] = null
+        savedStateHandle[STATE_EXTRACT_BROWSER_CHAPTER] = -1
+        savedStateHandle[STATE_EXTRACT_BROWSER_BOOK_FILTER] = ""
+        savedStateHandle[STATE_EXTRACT_BROWSER_STEP] = ExtractBrowserStep.BOOKS.name
+    }
+
+    fun toggleExtractBrowserExpanded() {
+        val next = !_extractBrowserExpanded.value
+        _extractBrowserExpanded.value = next
+        savedStateHandle[STATE_EXTRACT_BROWSER_EXPANDED] = next
+    }
+
+    fun openExtractBrowserAtStep(step: ExtractBrowserStep) {
+        val resolvedStep = when (step) {
+            ExtractBrowserStep.BOOKS -> ExtractBrowserStep.BOOKS
+            ExtractBrowserStep.CHAPTERS -> {
+                if (_extractBrowserBook.value != null) ExtractBrowserStep.CHAPTERS
+                else ExtractBrowserStep.BOOKS
+            }
+            ExtractBrowserStep.VERSES -> {
+                when {
+                    _extractBrowserBook.value != null && _extractBrowserChapter.value != null -> ExtractBrowserStep.VERSES
+                    _extractBrowserBook.value != null -> ExtractBrowserStep.CHAPTERS
+                    else -> ExtractBrowserStep.BOOKS
+                }
+            }
+        }
+        _extractBrowserExpanded.value = true
+        _extractBrowserStep.value = resolvedStep
+        savedStateHandle[STATE_EXTRACT_BROWSER_EXPANDED] = true
+        savedStateHandle[STATE_EXTRACT_BROWSER_STEP] = resolvedStep.name
+    }
+
+    fun selectExtractBrowserTestament(testament: Testament?) {
+        _extractBrowserTestament.value = testament
+        savedStateHandle[STATE_EXTRACT_BROWSER_TESTAMENT] = testament?.name
+    }
+
+    fun updateExtractBrowserBookFilter(query: String) {
+        _extractBrowserBookFilter.value = query
+        savedStateHandle[STATE_EXTRACT_BROWSER_BOOK_FILTER] = query
+    }
+
+    fun toggleExtractBrowserVersePreviews() {
+        val next = !_extractBrowserShowPreviews.value
+        _extractBrowserShowPreviews.value = next
+        savedStateHandle[STATE_EXTRACT_BROWSER_PREVIEWS] = next
+    }
+
+    fun selectExtractBrowserBook(book: String) {
+        val canonicalBook = BibleCatalog.normalizeBookName(book) ?: book
+        val bookSpec = BibleCatalog.bookSpec(canonicalBook)
+        _extractBrowserBook.value = canonicalBook
+        _extractBrowserChapter.value = null
+        _extractBrowserTestament.value = bookSpec?.testament
+        _extractBrowserStep.value = ExtractBrowserStep.CHAPTERS
+        _extractBrowserExpanded.value = true
+
+        savedStateHandle[STATE_EXTRACT_BROWSER_BOOK] = canonicalBook
+        savedStateHandle[STATE_EXTRACT_BROWSER_CHAPTER] = -1
+        savedStateHandle[STATE_EXTRACT_BROWSER_TESTAMENT] = bookSpec?.testament?.name
+        savedStateHandle[STATE_EXTRACT_BROWSER_STEP] = ExtractBrowserStep.CHAPTERS.name
+        savedStateHandle[STATE_EXTRACT_BROWSER_EXPANDED] = true
+    }
+
+    fun selectExtractBrowserChapter(chapter: Int) {
+        val book = _extractBrowserBook.value ?: return
+        val maxChapters = BibleCatalog.bookSpec(book)?.chapterCount ?: 1
+        val safeChapter = chapter.coerceIn(1, maxChapters)
+        _extractBrowserChapter.value = safeChapter
+        _extractBrowserStep.value = ExtractBrowserStep.VERSES
+        _extractBrowserExpanded.value = true
+
+        savedStateHandle[STATE_EXTRACT_BROWSER_CHAPTER] = safeChapter
+        savedStateHandle[STATE_EXTRACT_BROWSER_STEP] = ExtractBrowserStep.VERSES.name
+        savedStateHandle[STATE_EXTRACT_BROWSER_EXPANDED] = true
+    }
+
+    fun selectExtractBrowserVerse(verse: Int) {
+        val book = _extractBrowserBook.value ?: return
+        val chapter = _extractBrowserChapter.value ?: 1
+        selectExtractReference("$book $chapter:$verse")
+        _extractBrowserExpanded.value = false
+        savedStateHandle[STATE_EXTRACT_BROWSER_EXPANDED] = false
     }
 
     fun toggleExtractCard(cardId: ExtractCardId) {
@@ -2584,5 +2796,12 @@ class RevelacionViewModel(
         const val STATE_EXTRACT_QUERY = "extract_query"
         const val STATE_EXTRACT_REF = "extract_selected_ref"
         const val STATE_EXTRACT_EXPANDED = "extract_expanded_cards"
+        const val STATE_EXTRACT_BROWSER_EXPANDED = "extract_browser_expanded"
+        const val STATE_EXTRACT_BROWSER_STEP = "extract_browser_step"
+        const val STATE_EXTRACT_BROWSER_TESTAMENT = "extract_browser_testament"
+        const val STATE_EXTRACT_BROWSER_BOOK_FILTER = "extract_browser_book_filter"
+        const val STATE_EXTRACT_BROWSER_BOOK = "extract_browser_book"
+        const val STATE_EXTRACT_BROWSER_CHAPTER = "extract_browser_chapter"
+        const val STATE_EXTRACT_BROWSER_PREVIEWS = "extract_browser_previews"
     }
 }

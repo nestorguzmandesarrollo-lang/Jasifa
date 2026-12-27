@@ -76,10 +76,14 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.BibleExtractAnalysis
 import com.example.data.BibleExtractCatalog
+import com.example.data.ExtractBrowserStep
+import com.example.data.ExtractBrowserUiState
 import com.example.data.ExtractCardId
 import com.example.data.SearchTextUtils
+import com.example.data.Testament
 import com.example.data.VerseComparisonHelper
 import com.example.ui.components.CompactGoldPillChip
+import com.example.ui.components.ExtractBibleBrowserCard
 import com.example.ui.theme.DeepBurnishedGold
 import com.example.ui.theme.ObsidianNight
 import com.example.ui.theme.RadiantCreamGold
@@ -102,11 +106,20 @@ fun ExtraerScreen(
     suggestions: List<String>,
     analysis: BibleExtractAnalysis?,
     expandedCardIds: Set<ExtractCardId>,
+    browserState: ExtractBrowserUiState,
     onQueryChange: (String) -> Unit,
     onConfirmSearch: () -> Unit,
     onSelectReference: (String) -> Unit,
     onClearSelectedVerse: () -> Unit,
     onToggleCard: (ExtractCardId) -> Unit,
+    onToggleBrowserExpanded: () -> Unit,
+    onOpenBrowserAtStep: (ExtractBrowserStep) -> Unit,
+    onSelectBrowserTestament: (Testament?) -> Unit,
+    onBrowserBookFilterChange: (String) -> Unit,
+    onToggleBrowserVersePreviews: () -> Unit,
+    onSelectBrowserBook: (String) -> Unit,
+    onSelectBrowserChapter: (Int) -> Unit,
+    onSelectBrowserVerse: (Int) -> Unit,
     onStudyStrongCode: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -295,6 +308,30 @@ fun ExtraerScreen(
                     }
                 }
             }
+        }
+
+        // Selector compacto y desplegable: Libro -> Capítulo -> Versículo
+        item(key = "extraer_bible_browser", contentType = "extraer_bible_browser") {
+            ExtractBibleBrowserCard(
+                state = browserState,
+                onToggleExpanded = {
+                    focusManager.clearFocus()
+                    onToggleBrowserExpanded()
+                },
+                onOpenAtStep = { step ->
+                    focusManager.clearFocus()
+                    onOpenBrowserAtStep(step)
+                },
+                onSelectTestament = onSelectBrowserTestament,
+                onBookFilterChange = onBrowserBookFilterChange,
+                onToggleVersePreviews = onToggleBrowserVersePreviews,
+                onSelectBook = onSelectBrowserBook,
+                onSelectChapter = onSelectBrowserChapter,
+                onSelectVerse = { verse ->
+                    focusManager.clearFocus()
+                    onSelectBrowserVerse(verse)
+                }
+            )
         }
 
         if (analysis == null) {

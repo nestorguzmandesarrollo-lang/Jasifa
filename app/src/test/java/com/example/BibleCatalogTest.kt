@@ -6,7 +6,9 @@ import com.example.data.BibleCatalog
 import com.example.data.BibleJsonRepository
 import com.example.data.SystematicTheologyCatalog
 import com.example.data.Testament
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -1346,5 +1348,114 @@ class BibleCatalogTest {
         vm2.clearExtractSelection()
         assertEquals("", vm2.extractQuery.value)
         assertNull(vm2.extractAnalysis.value)
+    }
+
+    @Test
+    fun `BibleExtractCatalog filterBooks and buildChapterVerseItems cover OT_NT and verse previews`() = runBlocking {
+        assertEquals(66, com.example.data.BibleExtractCatalog.filterBooks(null, "").size)
+        assertEquals(39, com.example.data.BibleExtractCatalog.filterBooks(com.example.data.Testament.OT, "").size)
+        assertEquals(27, com.example.data.BibleExtractCatalog.filterBooks(com.example.data.Testament.NT, "").size)
+
+        val numFiltered = com.example.data.BibleExtractCatalog.filterBooks(com.example.data.Testament.OT, "num")
+        assertTrue(numFiltered.any { it.name == "Números" })
+        val hebFiltered = com.example.data.BibleExtractCatalog.filterBooks(com.example.data.Testament.NT, "heb")
+        assertEquals(listOf("Hebreos"), hebFiltered.map { it.name })
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val jsonRepo = BibleJsonRepository(context)
+        val comparisonRepo = com.example.data.BibleComparisonRepository(jsonRepo)
+        val rvr1909Option = com.example.data.BibleVersionOption(
+            code = BibleJsonRepository.FALLBACK_CODE,
+            name = "Reina-Valera 1909",
+            description = "Offline",
+            assetFileName = "rvr1909.json"
+        )
+        comparisonRepo.ensureLoaded(BibleCatalog.defaultVersions + rvr1909Option)
+        val indexed = comparisonRepo.indexedVersions.value
+
+        val hebChapter4 = com.example.data.BibleExtractCatalog.buildChapterVerseItems(
+            book = "Hebreos",
+            chapter = 4,
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        assertEquals(16, hebChapter4.size)
+        val v12 = hebChapter4.first { it.verseNumber == 12 }
+        assertTrue(!v12.previewText.isNullOrBlank())
+
+        val abdias1 = com.example.data.BibleExtractCatalog.buildChapterVerseItems(
+            book = "Abdías",
+            chapter = 1,
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        assertEquals(21, abdias1.size)
+        assertTrue(!abdias1.first().previewText.isNullOrBlank())
+    }
+
+    @Test
+    fun `RevelacionViewModel Extraer Book-Chapter-Verse browser syncs bidirectionally with search and cross-references`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+
+        vm.toggleExtractBrowserExpanded()
+        vm.selectExtractBrowserTestament(com.example.data.Testament.OT)
+        vm.selectExtractBrowserBook("Salmos")
+        vm.selectExtractBrowserChapter(23)
+
+        var latest = withTimeout(3000) {
+            vm.extractBrowserState.first {
+                it.isExpanded &&
+                    it.selectedBook == "Salmos" &&
+                    it.selectedChapter == 23 &&
+                    it.step == com.example.data.ExtractBrowserStep.VERSES &&
+                    it.chapterVerses.size >= 6
+            }
+        }
+        assertTrue(latest.isExpanded)
+
+        // Selecting a verse updates search bar, closes browser for reading space, and marks verse active
+        vm.selectExtractBrowserVerse(1)
+        latest = withTimeout(3000) {
+            vm.extractBrowserState.first { !it.isExpanded && it.selectedVerse == 1 }
+        }
+        assertEquals("Salmos 23:1", vm.extractQuery.value)
+        assertFalse(latest.isExpanded)
+        assertEquals(1, latest.selectedVerse)
+
+        // Selecting a reference via search or Card 6 cross-reference synchronizes the browser breadcrumb
+        vm.selectExtractReference("Juan 3:16")
+        latest = withTimeout(3000) {
+            vm.extractBrowserState.first {
+                it.selectedBook == "Juan" &&
+                    it.selectedChapter == 3 &&
+                    it.selectedVerse == 16
+            }
+        }
+        assertEquals("Juan 3:16", vm.extractQuery.value)
+        assertEquals(com.example.data.Testament.NT, latest.testamentFilter)
+
+        // Clearing resets both search and browser route
+        vm.clearExtractSelection()
+        latest = withTimeout(3000) {
+            vm.extractBrowserState.first {
+                it.selectedBook == null &&
+                    it.selectedChapter == null &&
+                    it.selectedVerse == null &&
+                    it.step == com.example.data.ExtractBrowserStep.BOOKS
+            }
+        }
+        assertEquals("", vm.extractQuery.value)
     }
 }
