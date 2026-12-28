@@ -1418,21 +1418,22 @@ class RevelacionViewModel(
     }
 
     fun selectBook(book: String) {
-        _selectedBook.value = book
+        val canonical = BibleCatalog.normalizeBookName(book) ?: book
+        _selectedBook.value = canonical
         _selectedChapter.value = 1
-        _selectedVerseNumber.value = null
-        savedStateHandle[STATE_BOOK] = book
+        _selectedVerseNumber.value = 1
+        savedStateHandle[STATE_BOOK] = canonical
         savedStateHandle[STATE_CHAPTER] = 1
-        savedStateHandle[STATE_VERSE] = -1
+        savedStateHandle[STATE_VERSE] = 1
     }
 
     fun selectChapter(chapter: Int) {
         val maxChapters = BibleCatalog.bookSpec(_selectedBook.value)?.chapterCount ?: 1
         val safeChapter = chapter.coerceIn(1, maxChapters)
         _selectedChapter.value = safeChapter
-        _selectedVerseNumber.value = null
+        _selectedVerseNumber.value = 1
         savedStateHandle[STATE_CHAPTER] = safeChapter
-        savedStateHandle[STATE_VERSE] = -1
+        savedStateHandle[STATE_VERSE] = 1
     }
 
     fun selectVerse(verseNumber: Int?) {

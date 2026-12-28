@@ -1458,4 +1458,59 @@ class BibleCatalogTest {
         }
         assertEquals("", vm.extractQuery.value)
     }
+
+    @Test
+    fun `Biblia hierarchical selection resets chapter and verse properly and preserves SavedStateHandle`() {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        val savedState = androidx.lifecycle.SavedStateHandle()
+
+        val vm = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+
+        assertEquals(66, BibleCatalog.allBooks.size)
+
+        vm.selectBook("Salmos")
+        assertEquals("Salmos", vm.selectedBook.value)
+        assertEquals(1, vm.selectedChapter.value)
+        assertEquals(1, vm.selectedVerseNumber.value)
+
+        vm.selectChapter(23)
+        assertEquals(23, vm.selectedChapter.value)
+        assertEquals(1, vm.selectedVerseNumber.value)
+
+        vm.selectVerse(4)
+        assertEquals(4, vm.selectedVerseNumber.value)
+
+        // Changing chapter resets verse back to 1
+        vm.selectChapter(19)
+        assertEquals(19, vm.selectedChapter.value)
+        assertEquals(1, vm.selectedVerseNumber.value)
+
+        // Selecting another book resets both chapter and verse to 1
+        vm.selectBook("Juan")
+        assertEquals("Juan", vm.selectedBook.value)
+        assertEquals(1, vm.selectedChapter.value)
+        assertEquals(1, vm.selectedVerseNumber.value)
+
+        vm.selectChapter(3)
+        vm.selectVerse(16)
+
+        val restoredVm = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals("Juan", restoredVm.selectedBook.value)
+        assertEquals(3, restoredVm.selectedChapter.value)
+        assertEquals(16, restoredVm.selectedVerseNumber.value)
+        assertEquals(6, BibleCatalog.verseCount("Salmos", 23))
+    }
 }
