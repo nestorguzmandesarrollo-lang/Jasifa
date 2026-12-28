@@ -110,16 +110,27 @@ class BibleJsonRepository(
                 }
             }
 
+            val savedAssetSeedVersion = prefs.getInt(KEY_ASSET_SEED_VERSION, 1)
+            val needsAssetRefresh = savedAssetSeedVersion < CURRENT_ASSET_SEED_VERSION
+
             versions.forEach { option ->
                 val currentCount = seededCounts[option.code] ?: 0
                 val threshold = if (option.code == FALLBACK_CODE) 30_000 else 1
-                if (currentCount < threshold) {
+                val shouldSeedBundledUpdate = needsAssetRefresh && !option.isCustom && !option.assetFileName.isNullOrBlank()
+                if (currentCount < threshold || shouldSeedBundledUpdate) {
                     val parsed = readAndParseOption(option)
                     if (parsed.isNotEmpty()) {
-                        localDb.replaceVersionBooks(option.code, option.name, parsed)
+                        if (currentCount < threshold) {
+                            localDb.replaceVersionBooks(option.code, option.name, parsed)
+                        } else {
+                            localDb.mergeVersionBooks(option.code, option.name, parsed)
+                        }
                         anySeeded = true
                     }
                 }
+            }
+            if (needsAssetRefresh) {
+                prefs.edit().putInt(KEY_ASSET_SEED_VERSION, CURRENT_ASSET_SEED_VERSION).apply()
             }
 
             if (anySeeded || _indexedVersions.value.isEmpty()) {
@@ -1097,6 +1108,8 @@ class BibleJsonRepository(
         private const val PREFS_NAME = "jasifa_bible_versions"
         private const val KEY_CUSTOM_VERSIONS = "custom_versions"
         private const val KEY_BIBLE_FONT_SIZE_SP = "bible_verse_font_size_sp"
+        private const val KEY_ASSET_SEED_VERSION = "asset_seed_version"
+        private const val CURRENT_ASSET_SEED_VERSION = 2
         const val MIN_BIBLE_FONT_SIZE_SP = 12
         const val MAX_BIBLE_FONT_SIZE_SP = 30
         const val DEFAULT_BIBLE_FONT_SIZE_SP = 18

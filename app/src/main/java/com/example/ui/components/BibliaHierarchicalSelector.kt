@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,14 +27,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.FormatListNumbered
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.BibleCatalog
 import com.example.data.BibleVerse
 import com.example.ui.theme.RadiantCreamGold
@@ -90,23 +88,25 @@ fun BibliaHierarchicalSelector(
     val totalChapters = activeBookSpec?.chapterCount ?: 1
     val chaptersList = remember(selectedBook, totalChapters) { (1..totalChapters).toList() }
 
-    val fallbackVerseCount = remember(selectedBook, selectedChapter) {
+    val canonicalVerseCount = remember(selectedBook, selectedChapter) {
         BibleCatalog.verseCount(selectedBook, selectedChapter)
     }
-    val verseItems = remember(verses, selectedBook, selectedChapter, fallbackVerseCount, selectedVersionCode) {
-        if (verses.isNotEmpty()) {
-            verses.map { v ->
-                val text = v.textForVersion(v.activeVersionKey(selectedVersionCode))
-                v.verse to text
-            }
-        } else {
-            (1..fallbackVerseCount).map { num -> num to "" }
-        }
+    val maxLoadedVerse = remember(verses, selectedBook, selectedChapter) {
+        verses
+            .filter { it.book == selectedBook && it.chapter == selectedChapter }
+            .maxOfOrNull { it.verse }
+            ?: 0
+    }
+    val totalVerses = remember(canonicalVerseCount, maxLoadedVerse) {
+        maxOf(canonicalVerseCount, maxLoadedVerse).coerceAtLeast(1)
+    }
+    val verseNumbers = remember(selectedBook, selectedChapter, totalVerses) {
+        (1..totalVerses).toList()
     }
 
     val bookGridState = rememberLazyGridState()
     val chapterListState = rememberLazyListState()
-    val verseListState = rememberLazyListState()
+    val verseGridState = rememberLazyGridState()
 
     LaunchedEffect(selectedBook, booksExpanded) {
         if (booksExpanded) {
@@ -124,11 +124,11 @@ fun BibliaHierarchicalSelector(
         }
     }
 
-    LaunchedEffect(selectedBook, selectedChapter, selectedVerseNumber, verseItems.size) {
-        if (selectedVerseNumber != null && verseItems.isNotEmpty()) {
-            val vIdx = verseItems.indexOfFirst { it.first == selectedVerseNumber }
+    LaunchedEffect(selectedBook, selectedChapter, selectedVerseNumber, verseNumbers.size) {
+        if (selectedVerseNumber != null && verseNumbers.isNotEmpty()) {
+            val vIdx = verseNumbers.indexOf(selectedVerseNumber)
             if (vIdx >= 0) {
-                verseListState.animateScrollToItem(vIdx)
+                verseGridState.animateScrollToItem(vIdx)
             }
         }
     }
@@ -137,7 +137,7 @@ fun BibliaHierarchicalSelector(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. BLOQUE SUPERIOR: LIBROS EN CUADRÍCULA (66 libros)
+        // 1. BLOQUE SUPERIOR: LIBROS EN CUADRÍCULA DE 3 COLUMNAS (66 libros)
         Card(
             colors = CardDefaults.cardColors(containerColor = HierCardBg),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -165,7 +165,7 @@ fun BibliaHierarchicalSelector(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MenuBook,
+                            imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                             contentDescription = null,
                             tint = HierGold,
                             modifier = Modifier.size(19.dp)
@@ -206,55 +206,51 @@ fun BibliaHierarchicalSelector(
                 }
 
                 AnimatedVisibility(visible = booksExpanded) {
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                        val columnsCount = if (maxWidth >= 460.dp) 4 else 3
-                        LazyVerticalGrid(
-                            state = bookGridState,
-                            columns = GridCells.Fixed(columnsCount),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 220.dp)
-                                .testTag("biblia_books_grid")
-                        ) {
-                            gridItems(
-                                items = BibleCatalog.allBooks,
-                                key = { it.name },
-                                contentType = { "bible_book_cell" }
-                            ) { spec ->
-                                val isSelected = spec.name == selectedBook
-                                val displayLabel = remember(spec.name, columnsCount) {
-                                    compactBookCellLabel(spec.name, columnsCount)
-                                }
-                                Surface(
-                                    color = if (isSelected) HierGold else HierNightBg,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) HierGold else MaterialTheme.colorScheme.outlineVariant
-                                    ),
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { onSelectBook(spec.name) }
-                                        .testTag("biblia_book_cell_${spec.name}")
+                    LazyVerticalGrid(
+                        state = bookGridState,
+                        columns = GridCells.Fixed(3),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 228.dp)
+                            .testTag("biblia_books_grid")
+                    ) {
+                        gridItems(
+                            items = BibleCatalog.allBooks,
+                            key = { it.name },
+                            contentType = { "bible_book_cell" }
+                        ) { spec ->
+                            val isSelected = spec.name == selectedBook
+                            Surface(
+                                color = if (isSelected) HierGold else HierNightBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) HierGold else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSelectBook(spec.name) }
+                                    .testTag("biblia_book_cell_${spec.name}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
                                 ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = displayLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) HierNightBg else RadiantCreamGold,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Text(
+                                        text = spec.name,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) HierNightBg else RadiantCreamGold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -374,7 +370,7 @@ fun BibliaHierarchicalSelector(
             }
         }
 
-        // 3. BLOQUE INFERIOR: VERSÍCULOS EN LISTA VERTICAL
+        // 3. BLOQUE INFERIOR: VERSÍCULOS EN CUADRÍCULA NUMÉRICA (5 o 6 columnas, conteo real 1..N)
         Card(
             colors = CardDefaults.cardColors(containerColor = HierCardBg),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -383,7 +379,7 @@ fun BibliaHierarchicalSelector(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize()
-                .testTag("biblia_verses_list_card")
+                .testTag("biblia_verses_grid_card")
         ) {
             Column(
                 modifier = Modifier
@@ -408,7 +404,7 @@ fun BibliaHierarchicalSelector(
                             modifier = Modifier.size(18.dp)
                         )
                         AnimatedContent(
-                            targetState = Triple(selectedBook, selectedChapter, verseItems.size),
+                            targetState = Triple(selectedBook, selectedChapter, totalVerses),
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
                             label = "verses_header_transition"
                         ) { (_, _, count) ->
@@ -422,89 +418,65 @@ fun BibliaHierarchicalSelector(
                         }
                     }
 
-                    if (selectedVerseNumber != null) {
-                        CompactGoldPillChip(
-                            label = if (filterToSelectedVerse) "Solo v.$selectedVerseNumber" else "v.$selectedVerseNumber",
-                            leadingIcon = Icons.Rounded.FilterAlt,
-                            iconTint = if (filterToSelectedVerse) HierNightBg else HierGold,
-                            onClick = onToggleFilterToSelectedVerse,
-                            containerColor = if (filterToSelectedVerse) HierGold else HierNightBg,
-                            contentColor = if (filterToSelectedVerse) HierNightBg else HierGold,
-                            borderColor = HierGold.copy(alpha = 0.65f),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("biblia_toggle_filter_single_verse")
-                        )
-                    }
+                    val activeVerseLabel = selectedVerseNumber ?: 1
+                    CompactGoldPillChip(
+                        label = if (filterToSelectedVerse) "Solo v. $activeVerseLabel" else "v. $activeVerseLabel",
+                        leadingIcon = Icons.Rounded.FilterAlt,
+                        iconTint = if (filterToSelectedVerse) HierNightBg else HierGold,
+                        onClick = onToggleFilterToSelectedVerse,
+                        containerColor = if (filterToSelectedVerse) HierGold else HierNightBg,
+                        contentColor = if (filterToSelectedVerse) HierNightBg else HierGold,
+                        borderColor = HierGold.copy(alpha = 0.65f),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("biblia_toggle_filter_single_verse")
+                    )
                 }
 
-                LazyColumn(
-                    state = verseListState,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 188.dp)
-                        .testTag("biblia_verses_list")
-                ) {
-                    items(
-                        items = verseItems,
-                        key = { "${selectedBook}_${selectedChapter}_v_${it.first}" },
-                        contentType = { "bible_verse_row" }
-                    ) { (verseNum, previewText) ->
-                        val isSelected = verseNum == selectedVerseNumber
-                        Surface(
-                            color = if (isSelected) HierGold else HierNightBg,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) HierGold else MaterialTheme.colorScheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .minimumInteractiveComponentSize()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onSelectVerseAndScroll(verseNum) }
-                                .testTag("verse_jump_$verseNum")
-                        ) {
-                            Row(
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val verseColumns = if (maxWidth >= 380.dp) 6 else 5
+                    LazyVerticalGrid(
+                        state = verseGridState,
+                        columns = GridCells.Fixed(verseColumns),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 228.dp)
+                            .testTag("biblia_verses_grid")
+                    ) {
+                        gridItems(
+                            items = verseNumbers,
+                            key = { "${selectedBook}_${selectedChapter}_v_$it" },
+                            contentType = { "bible_verse_cell" }
+                        ) { verseNum ->
+                            val isSelected = verseNum == selectedVerseNumber
+                            Surface(
+                                color = if (isSelected) HierGold else HierNightBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) HierGold else MaterialTheme.colorScheme.outlineVariant
+                                ),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .minimumInteractiveComponentSize()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSelectVerseAndScroll(verseNum) }
+                                    .testTag("verse_jump_$verseNum")
                             ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = "Versículo $verseNum",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = verseNum.toString(),
+                                        style = MaterialTheme.typography.titleSmall,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = if (isSelected) HierNightBg else RadiantCreamGold
+                                        color = if (isSelected) HierNightBg else RadiantCreamGold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
                                     )
-                                    if (previewText.isNotBlank()) {
-                                        Text(
-                                            text = previewText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = if (isSelected) {
-                                                HierNightBg.copy(alpha = 0.8f)
-                                            } else {
-                                                HierTextSecondary
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
                                 }
-
-                                Spacer(modifier = Modifier.width(8.dp))
-
-                                Icon(
-                                    imageVector = if (isSelected) Icons.Rounded.ArrowDownward else Icons.Rounded.ChevronRight,
-                                    contentDescription = if (isSelected) "Versículo activo" else null,
-                                    tint = if (isSelected) HierNightBg else HierTextSecondary.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(18.dp)
-                                )
                             }
                         }
                     }
@@ -512,32 +484,4 @@ fun BibliaHierarchicalSelector(
             }
         }
     }
-}
-
-private fun compactBookCellLabel(bookName: String, columnsCount: Int): String {
-    if (columnsCount >= 4 && bookName.length > 10) {
-        return when (bookName) {
-            "Deuteronomio" -> "Deut."
-            "1 Crónicas" -> "1 Crón."
-            "2 Crónicas" -> "2 Crón."
-            "Eclesiastés" -> "Ecles."
-            "Lamentaciones" -> "Lam."
-            "1 Corintios" -> "1 Cor."
-            "2 Corintios" -> "2 Cor."
-            "Filipenses" -> "Fil."
-            "Colosenses" -> "Col."
-            "1 Tesalonicenses" -> "1 Tes."
-            "2 Tesalonicenses" -> "2 Tes."
-            "Apocalipsis" -> "Apoc."
-            else -> bookName
-        }
-    }
-    if (bookName.length > 13) {
-        return when (bookName) {
-            "1 Tesalonicenses" -> "1 Tesal."
-            "2 Tesalonicenses" -> "2 Tesal."
-            else -> bookName
-        }
-    }
-    return bookName
 }

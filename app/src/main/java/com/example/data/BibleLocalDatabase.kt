@@ -110,6 +110,58 @@ class BibleLocalDatabase(context: Context) : SQLiteOpenHelper(
         }
     }
 
+    fun mergeVersionBooks(
+        versionCode: String,
+        versionName: String,
+        books: BibleBookTextMap
+    ) = synchronized(dbLock) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.compileStatement(
+                "INSERT OR REPLACE INTO $TABLE_VERSES(version_code, book_number, chapter, verse, text) VALUES (?, ?, ?, ?, ?)"
+            ).use { insertVerse ->
+                books.forEach { (rawBook, chapters) ->
+                    val bookNum = BibleCatalog.bookNumber(rawBook) ?: return@forEach
+                    chapters.forEach { (chapter, verses) ->
+                        verses.forEach { (verse, text) ->
+                            if (chapter > 0 && verse > 0 && text.isNotBlank()) {
+                                insertVerse.clearBindings()
+                                insertVerse.bindString(1, versionCode)
+                                insertVerse.bindLong(2, bookNum.toLong())
+                                insertVerse.bindLong(3, chapter.toLong())
+                                insertVerse.bindLong(4, verse.toLong())
+                                insertVerse.bindString(5, text)
+                                insertVerse.executeInsert()
+                            }
+                        }
+                    }
+                }
+            }
+
+            val totalCount = db.rawQuery(
+                "SELECT COUNT(*) FROM $TABLE_VERSES WHERE version_code = ?",
+                arrayOf(versionCode)
+            ).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+
+            db.compileStatement(
+                "INSERT OR REPLACE INTO $TABLE_VERSIONS(version_code, name, verse_count, updated_at) VALUES (?, ?, ?, ?)"
+            ).use { insertMeta ->
+                insertMeta.bindString(1, versionCode)
+                insertMeta.bindString(2, versionName)
+                insertMeta.bindLong(3, totalCount.toLong())
+                insertMeta.bindLong(4, System.currentTimeMillis())
+                insertMeta.executeInsert()
+            }
+
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun saveChapterVerses(
         versionCode: String,
         versionName: String,

@@ -347,23 +347,27 @@ class RevelacionViewModel(
             } else {
                 val targetBook = parsedRef?.book ?: params.book
                 val targetChapter = parsedRef?.chapter ?: params.chapter
-                val activeChapter = params.sources.active[targetBook]?.get(targetChapter)
-                val useActive = !activeChapter.isNullOrEmpty()
-                val chapterVerses = if (useActive) {
-                    activeChapter.orEmpty()
-                } else {
-                    params.sources.fallback[targetBook]?.get(targetChapter).orEmpty()
-                }
-                val sourceCode = if (useActive) params.versionCode else BibleJsonRepository.FALLBACK_CODE
+                val activeChapter = params.sources.active[targetBook]?.get(targetChapter).orEmpty()
+                val fallbackChapter = params.sources.fallback[targetBook]?.get(targetChapter).orEmpty()
+                val allVerseNumbers = (activeChapter.keys + fallbackChapter.keys).toSortedSet()
 
-                val verses = chapterVerses.toSortedMap().map { (vNum, text) ->
-                    BibleVerse(
-                        book = targetBook,
-                        chapter = targetChapter,
-                        verse = vNum,
-                        textByVersion = mapOf(sourceCode to text),
-                        strongCodes = BibleCatalog.strongCodesFor(targetBook, targetChapter, vNum)
-                    )
+                val verses = allVerseNumbers.mapNotNull { vNum ->
+                    val textByVer = linkedMapOf<String, String>()
+                    activeChapter[vNum]?.takeIf { it.isNotBlank() }?.let { textByVer[params.versionCode] = it }
+                    fallbackChapter[vNum]?.takeIf { it.isNotBlank() }?.let {
+                        textByVer.putIfAbsent(BibleJsonRepository.FALLBACK_CODE, it)
+                    }
+                    if (textByVer.isEmpty()) {
+                        null
+                    } else {
+                        BibleVerse(
+                            book = targetBook,
+                            chapter = targetChapter,
+                            verse = vNum,
+                            textByVersion = textByVer,
+                            strongCodes = BibleCatalog.strongCodesFor(targetBook, targetChapter, vNum)
+                        )
+                    }
                 }
                 emit(verses)
             }

@@ -7,6 +7,7 @@ import com.example.data.BibleJsonRepository
 import com.example.data.SystematicTheologyCatalog
 import com.example.data.Testament
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -1512,5 +1513,83 @@ class BibleCatalogTest {
         assertEquals(3, restoredVm.selectedChapter.value)
         assertEquals(16, restoredVm.selectedVerseNumber.value)
         assertEquals(6, BibleCatalog.verseCount("Salmos", 23))
+    }
+
+    @Test
+    fun `Genesis 1 loads all 31 RVR1960 verses and ViewModel emits full chapters without 5-verse truncation`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        bibleRepo.initializeUnifiedIndex(BibleCatalog.defaultVersions)
+        val rvr1960Option = BibleCatalog.defaultVersions.first { it.code == "RVR1960" }
+        val rvr1960Map = bibleRepo.loadVersion(rvr1960Option)
+        val genesis1 = rvr1960Map["Génesis"]?.get(1).orEmpty()
+        assertEquals(31, genesis1.size)
+        assertTrue(genesis1[31]?.contains("bueno en gran manera", ignoreCase = true) == true)
+
+        val vm = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = androidx.lifecycle.SavedStateHandle()
+        )
+
+        suspend fun awaitFilteredVerses(
+            book: String,
+            chapter: Int,
+            expectedSize: Int
+        ): List<com.example.data.BibleVerse> = kotlinx.coroutines.coroutineScope {
+            val deadline = System.currentTimeMillis() + 15_000L
+            val collectorJob = launch(
+                context = kotlinx.coroutines.Dispatchers.Unconfined,
+                start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED
+            ) {
+                vm.filteredVerses.collect { }
+            }
+            try {
+                while (true) {
+                    org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                    val current = vm.filteredVerses.value
+                    if (current.firstOrNull()?.book == book &&
+                        current.firstOrNull()?.chapter == chapter &&
+                        current.size == expectedSize
+                    ) {
+                        return@coroutineScope current
+                    }
+                    if (System.currentTimeMillis() > deadline) {
+                        throw AssertionError(
+                            "Timed out waiting for $book $chapter ($expectedSize verses); " +
+                                "last=${current.firstOrNull()?.book} ${current.firstOrNull()?.chapter} size=${current.size}"
+                        )
+                    }
+                    kotlinx.coroutines.delay(25)
+                }
+            } finally {
+                collectorJob.cancel()
+            }
+            @Suppress("UNREACHABLE_CODE")
+            emptyList()
+        }
+
+        // Hebreos 4 debe combinar los 16 versículos completos (1-11 de respaldo + 12-16 de RVR1960)
+        val heb4 = awaitFilteredVerses("Hebreos", 4, 16)
+        assertEquals((1..16).toList(), heb4.map { it.verse })
+        assertEquals("RVR1960", heb4.first { it.verse == 12 }.activeVersionKey("RVR1960"))
+
+        // Génesis 1 debe emitir todos los 31 versículos reales en RVR1960
+        vm.selectBook("Génesis")
+        val gen1 = awaitFilteredVerses("Génesis", 1, 31)
+        assertEquals((1..31).toList(), gen1.map { it.verse })
+        assertEquals(31, BibleCatalog.verseCount("Génesis", 1))
+        assertTrue(gen1.all { it.activeVersionKey("RVR1960") == "RVR1960" })
+
+        // Salmos 119 debe emitir todos los 176 versículos
+        vm.selectBook("Salmos")
+        vm.selectChapter(119)
+        val ps119 = awaitFilteredVerses("Salmos", 119, 176)
+        assertEquals((1..176).toList(), ps119.map { it.verse })
+        assertEquals(176, BibleCatalog.verseCount("Salmos", 119))
     }
 }
