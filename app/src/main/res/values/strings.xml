@@ -22,6 +22,7 @@
     <string name="nav_usos_costumbres_short">Costumbres</string>
     <string name="nav_concordancia">Concordancia</string>
     <string name="nav_extraer">Extraer</string>
+    <string name="nav_paralelos">Paralelos</string>
     <string name="nav_hexegesis">Hexegesis</string>
     <string name="nav_diccionario">Diccionario Biblico</string>
     <string name="nav_comparar_versiculo">Comparar Versiculo</string>
@@ -36,6 +37,7 @@
     <string name="costumbres_copied_msg">Costumbre bíblica copiada al portapapeles</string>
     <string name="concordancia_copied_msg">Versículo de concordancia copiado al portapapeles</string>
     <string name="extraer_copied_msg">Sección de Extraer copiada al portapapeles</string>
+    <string name="paralelos_copied_msg">Versículo y paralelos copiados al portapapeles</string>
 
     <!-- Auth -->
     <string name="auth_subtitle">Estudio profundo de las Escrituras, raíces hebreas y griegas, Logos y notas personales sincronizadas.</string>

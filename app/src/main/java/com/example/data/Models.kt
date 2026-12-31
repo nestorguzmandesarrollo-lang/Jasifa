@@ -15,6 +15,7 @@ enum class AppTab(val route: String) {
     USOS_COSTUMBRES("usos_costumbres"),
     CONCORDANCIA("concordancia"),
     EXTRAER("extraer"),
+    PARALELOS("paralelos"),
     HEXEGESIS("hexegesis"),
     DICCIONARIO("diccionario"),
     COMPARAR_VERSICULO("comparar_versiculo"),

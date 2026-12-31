@@ -1592,4 +1592,95 @@ class BibleCatalogTest {
         assertEquals((1..176).toList(), ps119.map { it.verse })
         assertEquals(176, BibleCatalog.verseCount("Salmos", 119))
     }
+
+    @Test
+    fun `BibleParallelsCatalog and RevelacionViewModel support abbreviated search, bidirectional parallels, active version previews, and error states`() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<JasifaApplication>()
+        if (com.google.firebase.FirebaseApp.getApps(app).isEmpty()) {
+            com.google.firebase.FirebaseApp.initializeApp(app)
+        }
+        val repo = app.revelacionRepository
+        val bibleRepo = BibleJsonRepository(app)
+        bibleRepo.initializeUnifiedIndex(BibleCatalog.defaultVersions)
+        val indexed = bibleRepo.indexedVersions.value
+
+        // 1. Sugerencias con abreviaturas y vista previa del versículo en la versión activa
+        val matSuggestions = com.example.data.BibleParallelsCatalog.suggestVerseMatches(
+            rawQuery = "mt 28",
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        assertTrue(matSuggestions.any { it.reference == "Mateo 28:19" && it.previewText.isNotBlank() })
+
+        val hebSuggestions = com.example.data.BibleParallelsCatalog.suggestVerseMatches(
+            rawQuery = "heb 4 12",
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        val heb12Suggestion = hebSuggestions.firstOrNull { it.reference == "Hebreos 4:12" }
+        assertNotNull(heb12Suggestion)
+        assertEquals("RVR1960", heb12Suggestion?.versionCode)
+        assertTrue(heb12Suggestion?.previewText?.contains("viva y eficaz", ignoreCase = true) == true)
+
+        // 2. Resolución de paralelos directos y navegación bidireccional
+        val mat2819 = com.example.data.BibleParallelsCatalog.buildParallelsLookup(
+            referenceInput = "Mateo 28:19",
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        assertFalse(mat2819.hasInvalidFormat)
+        assertEquals("Mateo 28:19", mat2819.selectedReference)
+        assertTrue(mat2819.selectedVerseText.isNotBlank())
+        assertTrue(mat2819.parallels.any {
+            it.reference == "Marcos 16:15" &&
+                it.relationType == com.example.data.ParallelRelationType.DIRECT_PARALLEL &&
+                it.verseText.isNotBlank()
+        })
+        assertTrue(mat2819.parallels.any { it.reference == "Lucas 24:47" && it.verseText.isNotBlank() })
+
+        val mar1615 = com.example.data.BibleParallelsCatalog.buildParallelsLookup(
+            referenceInput = "Marcos 16:15",
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        assertTrue(mar1615.parallels.any { it.reference == "Mateo 28:19" })
+
+        // 3. Manejo de formato inválido o cita fuera de rango
+        val invalid = com.example.data.BibleParallelsCatalog.buildParallelsLookup(
+            referenceInput = "LibroInexistente 99:1",
+            preferredVersionCode = "RVR1960",
+            indexedMaps = indexed
+        )
+        assertTrue(invalid.hasInvalidFormat)
+        assertTrue(invalid.parallels.isEmpty())
+
+        // 4. Flujo en RevelacionViewModel + SavedStateHandle + navegación al lector de Biblia
+        val savedState = androidx.lifecycle.SavedStateHandle()
+        val vm = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+
+        vm.selectTab(com.example.data.AppTab.PARALELOS)
+        vm.selectParallelsReference("jn 3 16")
+        assertEquals("Juan 3:16", vm.parallelsQuery.value)
+
+        val restoredVm = com.example.ui.RevelacionViewModel(
+            repository = repo,
+            bibleJsonRepository = bibleRepo,
+            savedStateHandle = savedState
+        )
+        assertEquals(com.example.data.AppTab.PARALELOS, restoredVm.activeTab.value)
+        assertEquals("Juan 3:16", restoredVm.parallelsQuery.value)
+
+        restoredVm.openBibleReferenceFromParallels("Marcos 16:15")
+        assertEquals(com.example.data.AppTab.BIBLIA, restoredVm.activeTab.value)
+        assertEquals("Marcos", restoredVm.selectedBook.value)
+        assertEquals(16, restoredVm.selectedChapter.value)
+        assertEquals(15, restoredVm.selectedVerseNumber.value)
+
+        restoredVm.clearParallelsSelection()
+        assertEquals("", restoredVm.parallelsQuery.value)
+    }
 }

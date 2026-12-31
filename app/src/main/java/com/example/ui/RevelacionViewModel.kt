@@ -21,7 +21,10 @@ import com.example.data.BibleJsonPreview
 import com.example.data.BibleJsonRepository
 import com.example.data.BibleNumerologyCatalog
 import com.example.data.BibleNumerologyEntry
+import com.example.data.BibleParallelsCatalog
 import com.example.data.BibleTypologyCatalog
+import com.example.data.ParallelVerseSuggestion
+import com.example.data.ParallelsLookupResult
 import com.example.data.ResolvedBibleCommentary
 import com.example.data.BibleTypologyEntry
 import com.example.data.BibleVerse
@@ -1222,6 +1225,83 @@ class RevelacionViewModel(
             initialValue = ExtractBrowserUiState()
         )
 
+    // --- PARALELOS STATE ---
+    private val _parallelsQuery = MutableStateFlow(
+        savedStateHandle.get<String>(STATE_PARALLELS_QUERY) ?: ""
+    )
+    val parallelsQuery: StateFlow<String> = _parallelsQuery.asStateFlow()
+
+    private val _selectedParallelsRefInput = MutableStateFlow<String?>(
+        savedStateHandle.get<String>(STATE_PARALLELS_REF)?.takeIf { it.isNotBlank() }
+    )
+
+    val parallelsSuggestions: StateFlow<List<ParallelVerseSuggestion>> = combine(
+        _parallelsQuery,
+        _selectedParallelsRefInput,
+        _selectedVersionCode,
+        comparisonRepo.indexedVersions,
+        _allCrossRefEntries
+    ) { query, selectedInput, versionCode, indexedMaps, crossRefs ->
+        ParallelsSearchParams(
+            query = query,
+            selectedInput = selectedInput,
+            versionCode = versionCode,
+            indexedMaps = indexedMaps,
+            crossRefs = crossRefs
+        )
+    }.flatMapLatest { params ->
+        flow {
+            val trimmed = params.query.trim()
+            if (trimmed.isEmpty()) {
+                emit(emptyList())
+            } else {
+                val activeSelected = params.selectedInput?.trim()
+                if (activeSelected != null && trimmed.equals(activeSelected, ignoreCase = true)) {
+                    emit(emptyList())
+                } else {
+                    if (trimmed.length >= 2) {
+                        delay(PARALLELS_DEBOUNCE_MILLIS)
+                    }
+                    emit(
+                        BibleParallelsCatalog.suggestVerseMatches(
+                            rawQuery = trimmed,
+                            preferredVersionCode = params.versionCode,
+                            indexedMaps = params.indexedMaps,
+                            crossRefEntries = params.crossRefs
+                        )
+                    )
+                }
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptyList()
+        )
+
+    val parallelsLookupResult: StateFlow<ParallelsLookupResult?> = combine(
+        _selectedParallelsRefInput,
+        _selectedVersionCode,
+        comparisonRepo.indexedVersions,
+        _allCrossRefEntries
+    ) { selectedInput, versionCode, indexedMaps, crossRefs ->
+        val refInput = selectedInput?.trim()?.takeIf { it.isNotEmpty() } ?: return@combine null
+        BibleParallelsCatalog.buildParallelsLookup(
+            referenceInput = refInput,
+            preferredVersionCode = versionCode,
+            indexedMaps = indexedMaps,
+            crossRefEntries = crossRefs
+        )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
     // --- NOTAS STATE ---
     private val _notesRetryTrigger = MutableStateFlow(0)
 
@@ -1306,6 +1386,30 @@ class RevelacionViewModel(
                     selectedCodes = listOf(activeCode),
                     available = available
                 )
+            }.collect {}
+        }
+        viewModelScope.launch {
+            combine(
+                _unifiedIndexReady,
+                parallelsLookupResult,
+                _selectedVersionCode,
+                compareAvailableVersions
+            ) { ready, lookup, activeCode, available ->
+                if (!ready || lookup == null || lookup.hasInvalidFormat) return@combine
+                syncMissingCompareChapters(
+                    book = lookup.selectedBook,
+                    chapter = lookup.selectedChapter,
+                    selectedCodes = listOf(activeCode),
+                    available = available
+                )
+                lookup.parallels.forEach { p ->
+                    syncMissingCompareChapters(
+                        book = p.book,
+                        chapter = p.chapter,
+                        selectedCodes = listOf(activeCode),
+                        available = available
+                    )
+                }
             }.collect {}
         }
         dictionaryRepository?.let { dictRepo ->
@@ -2497,6 +2601,118 @@ class RevelacionViewModel(
         savedStateHandle[STATE_EXTRACT_EXPANDED] = ArrayList(next.map { it.name })
     }
 
+    fun updateParallelsQuery(query: String) {
+        _parallelsQuery.value = query
+        savedStateHandle[STATE_PARALLELS_QUERY] = query
+        if (query.isBlank() && _selectedParallelsRefInput.value != null) {
+            _selectedParallelsRefInput.value = null
+            savedStateHandle[STATE_PARALLELS_REF] = null
+        }
+    }
+
+    fun confirmParallelsSearch() {
+        val trimmed = _parallelsQuery.value.trim()
+        if (trimmed.isEmpty()) return
+        val direct = BibleCatalog.parsePassageStart(trimmed) ?: BibleCatalog.parseReference(trimmed)
+        if (direct != null) {
+            val canonicalBook = BibleCatalog.normalizeBookName(direct.book)
+            val spec = canonicalBook?.let { BibleCatalog.bookSpec(it) }
+            if (canonicalBook != null && spec != null) {
+                val maxV = if (direct.chapter in 1..spec.chapterCount) {
+                    BibleCatalog.verseCount(canonicalBook, direct.chapter)
+                } else {
+                    0
+                }
+                val v = direct.verse ?: 1
+                if (direct.chapter in 1..spec.chapterCount && v in 1..maxV) {
+                    selectParallelsReference("$canonicalBook ${direct.chapter}:$v")
+                    return
+                }
+            }
+            // Formato o capítulo/versículo fuera de rango: mostrar tarjeta de error claro
+            _selectedParallelsRefInput.value = trimmed
+            savedStateHandle[STATE_PARALLELS_REF] = trimmed
+            return
+        }
+
+        val firstSuggestion = parallelsSuggestions.value.firstOrNull()
+            ?: BibleParallelsCatalog.suggestVerseMatches(
+                rawQuery = trimmed,
+                preferredVersionCode = _selectedVersionCode.value,
+                indexedMaps = comparisonRepo.indexedVersions.value,
+                crossRefEntries = _allCrossRefEntries.value
+            ).firstOrNull()
+        if (firstSuggestion != null) {
+            selectParallelsReference(firstSuggestion.reference)
+        } else {
+            _selectedParallelsRefInput.value = trimmed
+            savedStateHandle[STATE_PARALLELS_REF] = trimmed
+        }
+    }
+
+    fun selectParallelsReference(reference: String) {
+        val parsed = BibleCatalog.parsePassageStart(reference)
+            ?: BibleCatalog.parseReference(reference)
+        if (parsed == null) {
+            _selectedParallelsRefInput.value = reference.trim()
+            savedStateHandle[STATE_PARALLELS_REF] = reference.trim()
+            return
+        }
+        val canonicalBook = BibleCatalog.normalizeBookName(parsed.book)
+        val spec = canonicalBook?.let { BibleCatalog.bookSpec(it) }
+        if (canonicalBook == null || spec == null) {
+            _selectedParallelsRefInput.value = reference.trim()
+            savedStateHandle[STATE_PARALLELS_REF] = reference.trim()
+            return
+        }
+        val safeChapter = parsed.chapter.coerceIn(1, spec.chapterCount)
+        val maxV = BibleCatalog.verseCount(canonicalBook, safeChapter)
+        val safeVerse = (parsed.verse ?: 1).coerceIn(1, maxV)
+        val formatted = "$canonicalBook $safeChapter:$safeVerse"
+
+        _parallelsQuery.value = formatted
+        _selectedParallelsRefInput.value = formatted
+        savedStateHandle[STATE_PARALLELS_QUERY] = formatted
+        savedStateHandle[STATE_PARALLELS_REF] = formatted
+    }
+
+    fun clearParallelsSelection() {
+        _parallelsQuery.value = ""
+        _selectedParallelsRefInput.value = null
+        savedStateHandle[STATE_PARALLELS_QUERY] = ""
+        savedStateHandle[STATE_PARALLELS_REF] = null
+    }
+
+    fun openBibleReferenceFromParallels(reference: String) {
+        openBibleReferenceFromHarmony(reference)
+    }
+
+    fun startNoteFromParallels(result: ParallelsLookupResult) {
+        _selectedNoteId.value = null
+        val content = buildString {
+            appendLine("Paralelos · ${result.selectedReference} (${result.selectedVersionCode})")
+            appendLine()
+            appendLine("«${result.selectedVerseText}»")
+            if (result.parallels.isNotEmpty()) {
+                appendLine()
+                appendLine("Pasajes paralelos:")
+                result.parallels.forEach { p ->
+                    appendLine("- ${p.reference} [${p.relationType.label} · ${p.versionCode}]: «${p.verseText}»")
+                }
+            }
+            appendLine()
+            appendLine("Reflexiones personales:")
+        }
+        _noteDraft.value = NoteDraft(
+            id = repository.generateNoteId(),
+            titulo = "Paralelos: ${result.selectedReference}",
+            contenido = content,
+            isEditingExisting = false
+        )
+        _isNoteEditorOpen.value = true
+        selectTab(AppTab.NOTAS)
+    }
+
     fun updateCustomsQuery(query: String) {
         _customsQuery.value = query
         savedStateHandle[STATE_CUSTOMS_QUERY] = query
@@ -2747,6 +2963,14 @@ class RevelacionViewModel(
         }
     }
 
+    private data class ParallelsSearchParams(
+        val query: String,
+        val selectedInput: String?,
+        val versionCode: String,
+        val indexedMaps: Map<String, BibleBookTextMap>,
+        val crossRefs: List<CrossReferenceHarmonyEntry>
+    )
+
     private data class Quadruple<A, B, C, D>(
         val first: A,
         val second: B,
@@ -2758,6 +2982,7 @@ class RevelacionViewModel(
         const val TAG = "RevelacionVM"
         const val STOP_TIMEOUT_MILLIS = 5000L
         const val WORD_SEARCH_DEBOUNCE_MILLIS = 120L
+        const val PARALLELS_DEBOUNCE_MILLIS = 180L
         const val MODULE_SEARCH_DEBOUNCE_MILLIS = 60L
 
         const val STATE_ACTIVE_TAB = "active_tab"
@@ -2808,5 +3033,7 @@ class RevelacionViewModel(
         const val STATE_EXTRACT_BROWSER_BOOK = "extract_browser_book"
         const val STATE_EXTRACT_BROWSER_CHAPTER = "extract_browser_chapter"
         const val STATE_EXTRACT_BROWSER_PREVIEWS = "extract_browser_previews"
+        const val STATE_PARALLELS_QUERY = "parallels_query"
+        const val STATE_PARALLELS_REF = "parallels_selected_ref"
     }
 }

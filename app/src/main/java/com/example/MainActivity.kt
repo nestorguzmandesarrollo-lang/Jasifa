@@ -108,6 +108,7 @@ import com.example.ui.screens.HexegesisScreen
 import com.example.ui.screens.LogosScreen
 import com.example.ui.screens.NotasScreen
 import com.example.ui.screens.NumerologiaBiblicaScreen
+import com.example.ui.screens.ParalelosScreen
 import com.example.ui.screens.ReferenciasArmoniasScreen
 import com.example.ui.screens.StrongScreen
 import com.example.ui.screens.TeologiaScreen
@@ -161,6 +162,7 @@ private val destinations = listOf(
 
 private val moduleMenuDestinations = listOf(
     NavDestination(AppTab.EXTRAER, R.string.nav_extraer, R.string.nav_extraer, Icons.Rounded.ContentPasteSearch, "menu_extraer"),
+    NavDestination(AppTab.PARALELOS, R.string.nav_paralelos, R.string.nav_paralelos, Icons.AutoMirrored.Rounded.CompareArrows, "menu_paralelos"),
     NavDestination(AppTab.CONCORDANCIA, R.string.nav_concordancia, R.string.nav_concordancia, Icons.AutoMirrored.Rounded.ManageSearch, "menu_concordancia"),
     NavDestination(AppTab.COMENTARIOS_BIBLICOS, R.string.nav_comentarios_biblicos, R.string.nav_comentarios_biblicos, Icons.Rounded.Forum, "menu_comentarios"),
     NavDestination(AppTab.TIPOS_ANTITIPOS, R.string.nav_tipos_antitipos_short, R.string.nav_tipos_antitipos, Icons.Rounded.Layers, "menu_tipos"),
@@ -301,6 +303,10 @@ fun RevelacionAppShell() {
     val expandedExtractCards by viewModel.expandedExtractCards.collectAsStateWithLifecycle()
     val extractBrowserState by viewModel.extractBrowserState.collectAsStateWithLifecycle()
 
+    val parallelsQuery by viewModel.parallelsQuery.collectAsStateWithLifecycle()
+    val parallelsSuggestions by viewModel.parallelsSuggestions.collectAsStateWithLifecycle()
+    val parallelsLookupResult by viewModel.parallelsLookupResult.collectAsStateWithLifecycle()
+
     val notesState by viewModel.notesState.collectAsStateWithLifecycle()
     val noteDraft by viewModel.noteDraft.collectAsStateWithLifecycle()
     val selectedNoteId by viewModel.selectedNoteId.collectAsStateWithLifecycle()
@@ -338,7 +344,9 @@ fun RevelacionAppShell() {
                         titleContentColor = RadiantCreamGold
                     ),
                     navigationIcon = {
-                        val isModuleMenuTabActive = activeTab == AppTab.CONCORDANCIA || activeTab == AppTab.EXTRAER
+                        val isModuleMenuTabActive = activeTab == AppTab.CONCORDANCIA ||
+                            activeTab == AppTab.EXTRAER ||
+                            activeTab == AppTab.PARALELOS
                         Box(modifier = Modifier.padding(start = 8.dp)) {
                             Surface(
                                 color = if (isModuleMenuTabActive) RevelationGold else ObsidianNight,
@@ -365,6 +373,7 @@ fun RevelacionAppShell() {
                                         text = when (activeTab) {
                                             AppTab.CONCORDANCIA -> "Concord."
                                             AppTab.EXTRAER -> "Extraer"
+                                            AppTab.PARALELOS -> "Paralelos"
                                             else -> "Módulos"
                                         },
                                         style = MaterialTheme.typography.labelMedium,
@@ -682,6 +691,23 @@ fun RevelacionAppShell() {
                             onSelectBrowserChapter = viewModel::selectExtractBrowserChapter,
                             onSelectBrowserVerse = viewModel::selectExtractBrowserVerse,
                             onStudyStrongCode = viewModel::openStrongWithCode,
+                            onShowMessage = viewModel::showStatusMessage,
+                            modifier = contentModifier
+                        )
+
+                        AppTab.PARALELOS -> ParalelosScreen(
+                            query = parallelsQuery,
+                            suggestions = parallelsSuggestions,
+                            lookupResult = parallelsLookupResult,
+                            versions = compareAvailableVersions,
+                            selectedVersionCode = selectedVersionCode,
+                            onQueryChange = viewModel::updateParallelsQuery,
+                            onConfirmSearch = viewModel::confirmParallelsSearch,
+                            onSelectReference = viewModel::selectParallelsReference,
+                            onClearSelection = viewModel::clearParallelsSelection,
+                            onSelectVersion = viewModel::selectVersion,
+                            onOpenInBible = viewModel::openBibleReferenceFromParallels,
+                            onSendToNotes = viewModel::startNoteFromParallels,
                             onShowMessage = viewModel::showStatusMessage,
                             modifier = contentModifier
                         )
